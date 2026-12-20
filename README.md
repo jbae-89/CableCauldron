@@ -45,8 +45,9 @@ and tested against SolidCraft 0.53, and its host tests also pass on SolidCraft 0
 - **Dress** a bunched run with a shared outer jacket, lacing (threading with lock stitches),
   electrical tape, cable ties or spiral wrap.
 
-Three wires from WAGO blocks to a supply's screw terminals, inserted, bunched and dressed with no
-hand edits. The battery packs are drawn see-through, and the supply is a plain stand-in.
+Three wires from push-in terminal blocks to a supply's screw terminals, inserted, bunched and
+dressed with no hand edits. The battery packs are drawn see-through. The supply, the terminal
+blocks and the AC inlet are plain stand-ins for the real parts.
 
 ![Twisted pairs, crimped, bunched and held with cable ties](docs/images/bunch-ties.png)
 
