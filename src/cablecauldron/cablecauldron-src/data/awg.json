@@ -1,0 +1,19 @@
+{
+  "_comment": "Typical sizes per AWG. conductor: solid bare diameter (mm, ASTM B258 formula). insulation: wall over each conductor (mm). jacket: overall jacket wall (mm). lay: default twist lay length (mm). Values are typical, not a standard: every one is an editable default in the Route Cable dialog. Read by src/catalog.rs and tools/gen_manifest.py.",
+  "sizes": [
+    {"awg": "30", "conductor": 0.255, "insulation": 0.15, "jacket": 0.40, "lay": 10},
+    {"awg": "28", "conductor": 0.321, "insulation": 0.15, "jacket": 0.40, "lay": 11},
+    {"awg": "26", "conductor": 0.405, "insulation": 0.18, "jacket": 0.45, "lay": 14},
+    {"awg": "24", "conductor": 0.511, "insulation": 0.20, "jacket": 0.50, "lay": 18},
+    {"awg": "22", "conductor": 0.644, "insulation": 0.25, "jacket": 0.60, "lay": 23},
+    {"awg": "20", "conductor": 0.812, "insulation": 0.30, "jacket": 0.70, "lay": 28},
+    {"awg": "18", "conductor": 1.024, "insulation": 0.40, "jacket": 0.80, "lay": 36},
+    {"awg": "16", "conductor": 1.291, "insulation": 0.45, "jacket": 0.90, "lay": 44},
+    {"awg": "14", "conductor": 1.628, "insulation": 0.50, "jacket": 1.00, "lay": 53},
+    {"awg": "12", "conductor": 2.053, "insulation": 0.55, "jacket": 1.10, "lay": 63},
+    {"awg": "10", "conductor": 2.588, "insulation": 0.65, "jacket": 1.20, "lay": 78},
+    {"awg": "8",  "conductor": 3.264, "insulation": 0.80, "jacket": 1.50, "lay": 97},
+    {"awg": "6",  "conductor": 4.115, "insulation": 0.90, "jacket": 1.70, "lay": 118}
+  ],
+  "stranded_scale": 1.13
+}

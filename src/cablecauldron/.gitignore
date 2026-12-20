@@ -1,0 +1,5 @@
+hosttest-out/
+.hosttest-data/
+cablecauldron-src/target/
+cablecauldron.zip
+cablecauldron/cablecauldron.wasm

@@ -1,0 +1,15 @@
+[
+ [
+  "insert",
+  {
+   "cable_type": "c3",
+   "awg": "18"
+  }
+ ],
+ {
+  "command": "inspect.measure",
+  "params": {
+   "names_only": true
+  }
+ }
+]

@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Build the CableCauldron plugin: test the logic, compile the component, check and package it.
+#
+#   ./build.sh            build cablecauldron/cablecauldron.wasm and cablecauldron.zip
+#   ./build.sh --test     also run `solidcraft-cli plugin check` and `plugin test`
+#
+# Needs: Rust with the wasm32-unknown-unknown target, wasm-tools, zip, python3
+# (`nix develop` gives you all of them).
+set -euo pipefail
+cd "$(dirname "$0")"
+
+python3 tools/gen_manifest.py
+python3 tools/gen_icons.py
+
+(
+  cd cablecauldron-src
+  cargo test --quiet
+  cargo build --release --target wasm32-unknown-unknown ${CARGO_FEATURES:+--features $CARGO_FEATURES}
+)
+wasm-tools component new cablecauldron-src/target/wasm32-unknown-unknown/release/cablecauldron.wasm -o cablecauldron/cablecauldron.wasm
+wasm-tools validate cablecauldron/cablecauldron.wasm
+echo "component imports:"
+wasm-tools component wit cablecauldron/cablecauldron.wasm | grep -E '^\s*import' || true
+
+rm -f cablecauldron.zip
+(cd cablecauldron && zip -qr ../cablecauldron.zip plugin.json cablecauldron.wasm icons)
+echo "built cablecauldron.zip ($(du -h cablecauldron.zip | cut -f1))"
+
+if [[ "${1:-}" == "--test" ]]; then
+  solidcraft-cli plugin check cablecauldron
+  solidcraft-cli plugin test cablecauldron --require-cases
+fi

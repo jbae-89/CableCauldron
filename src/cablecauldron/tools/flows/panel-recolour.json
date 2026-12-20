@@ -1,0 +1,44 @@
+[
+ [
+  "insert",
+  {
+   "cable_type": "c3",
+   "awg": "18"
+  }
+ ],
+ [
+  "panel",
+  {}
+ ],
+ [
+  "panel",
+  {},
+  {
+   "panel": "cables",
+   "event": "select",
+   "path": "/cables",
+   "row": "Cable 1",
+   "value": null
+  }
+ ],
+ [
+  "panel",
+  {},
+  {
+   "panel": "cables",
+   "event": "change",
+   "path": "/edit/colors",
+   "value": {
+    "text": "IEC / EU"
+   }
+  }
+ ],
+ [
+  "apply",
+  {}
+ ],
+ {
+  "command": "appearance.list",
+  "params": {}
+ }
+]

@@ -1,0 +1,5 @@
+{
+  "entry": "bunch",
+  "params": {"cables": []},
+  "expect": {"error": "invalid_input"}
+}

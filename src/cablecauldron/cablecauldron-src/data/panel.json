@@ -1,0 +1,124 @@
+{
+ "ui_version": 1,
+ "panels": [
+  {
+   "id": "cables",
+   "title": "Cables",
+   "zones": [
+    "right",
+    "left",
+    "bottom"
+   ],
+   "layout": {
+    "root": 0,
+    "nodes": [
+     {
+      "widget": {
+       "group": [
+        1,
+        2,
+        3,
+        4
+       ]
+      }
+     },
+     {
+      "widget": {
+       "toolbar": [
+        {
+         "label": "Edit...",
+         "icon": null,
+         "entry": "edit-cable"
+        },
+        {
+         "label": "Refresh",
+         "icon": null,
+         "entry": "panel"
+        }
+       ]
+      }
+     },
+     {
+      "widget": {
+       "form": {
+        "bind": "/edit",
+        "fields": [
+         {
+          "key": "cable",
+          "label": "Cable",
+          "kind": "text",
+          "choices": [],
+          "on_change": null
+         },
+         {
+          "key": "length",
+          "label": "Length",
+          "kind": "length",
+          "choices": [],
+          "on_change": null
+         },
+         {
+          "key": "pending",
+          "label": "Note",
+          "kind": "text",
+          "choices": [],
+          "on_change": null
+         }
+        ]
+       }
+      }
+     },
+     {
+      "widget": {
+       "table": {
+        "bind": "/cables",
+        "row_id": "id",
+        "columns": [
+         {
+          "key": "pick",
+          "label": "Pick",
+          "unit": null
+         },
+         {
+          "key": "name",
+          "label": "Cable",
+          "unit": null
+         },
+         {
+          "key": "type",
+          "label": "Type",
+          "unit": null
+         },
+         {
+          "key": "gauge",
+          "label": "Gauge",
+          "unit": null
+         },
+         {
+          "key": "length",
+          "label": "Length",
+          "unit": "length"
+         },
+         {
+          "key": "ends",
+          "label": "Ends",
+          "unit": null
+         }
+        ],
+        "select": "single",
+        "on_select": "panel",
+        "on_edit": "edit-cable"
+       }
+      }
+     },
+     {
+      "widget": {
+       "text": "Pick a cable (click its row in the Pick column, or select it in the model), then Edit... to change it."
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "workspaces": []
+}

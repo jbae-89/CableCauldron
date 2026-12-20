@@ -1,0 +1,171 @@
+[
+ {
+  "command": "solid.box",
+  "params": {
+   "length": 30,
+   "width": 20,
+   "height": 20,
+   "body_name": "Block A"
+  }
+ },
+ {
+  "command": "solid.box",
+  "params": {
+   "length": 30,
+   "width": 20,
+   "height": 20,
+   "corner": [
+    120,
+    60,
+    0
+   ],
+   "body_name": "Block B"
+  }
+ },
+ {
+  "command": "solid.hole",
+  "params": {
+   "face": [
+    15,
+    10,
+    20
+   ],
+   "position": [
+    15,
+    10,
+    20
+   ],
+   "diameter": 3.5,
+   "depth": 10
+  }
+ },
+ [
+  "insert",
+  {
+   "cable_type": "c3",
+   "awg": "18",
+   "ends": [
+    {
+     "type": "face",
+     "body": "Block A",
+     "index": 4,
+     "point": [
+      30,
+      10,
+      10
+     ]
+    },
+    {
+     "type": "face",
+     "body": "Block B",
+     "index": 2,
+     "point": [
+      120,
+      70,
+      10
+     ]
+    }
+   ]
+  }
+ ],
+ [
+  "panel",
+  {},
+  {
+   "panel": "cables",
+   "event": "select",
+   "path": "/cables",
+   "row": "Cable 1",
+   "value": null
+  }
+ ],
+ [
+  "panel",
+  {},
+  {
+   "panel": "cables",
+   "event": "change",
+   "path": "/edit/cable_type",
+   "value": {
+    "text": "2 pair"
+   }
+  }
+ ],
+ [
+  "panel",
+  {},
+  {
+   "panel": "cables",
+   "event": "change",
+   "path": "/edit/jacket_color",
+   "value": {
+    "text": "Blue"
+   }
+  }
+ ],
+ [
+  "panel",
+  {},
+  {
+   "panel": "cables",
+   "event": "change",
+   "path": "/edit/strip_a_jacket",
+   "value": {
+    "text": "10"
+   }
+  }
+ ],
+ [
+  "apply",
+  {}
+ ],
+ {
+  "command": "inspect.measure",
+  "params": {
+   "names_only": true
+  }
+ },
+ [
+  "panel",
+  {},
+  {
+   "panel": "cables",
+   "event": "change",
+   "path": "/edit/awg",
+   "value": {
+    "text": "22 AWG"
+   }
+  }
+ ],
+ [
+  "panel",
+  {},
+  {
+   "panel": "cables",
+   "event": "change",
+   "path": "/edit/colors",
+   "value": {
+    "text": "DC / low voltage"
+   }
+  }
+ ],
+ [
+  "apply",
+  {}
+ ],
+ {
+  "command": "inspect.measure",
+  "params": {
+   "names_only": true
+  }
+ },
+ {
+  "command": "document.inspect",
+  "params": {
+   "measure": false,
+   "bodies": false,
+   "sketches": false,
+   "timeline": "summary"
+  }
+ }
+]

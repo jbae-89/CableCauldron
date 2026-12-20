@@ -1,0 +1,149 @@
+[
+ {
+  "command": "solid.box",
+  "params": {
+   "length": 30,
+   "width": 20,
+   "height": 20,
+   "body_name": "Block A"
+  }
+ },
+ {
+  "command": "solid.box",
+  "params": {
+   "length": 30,
+   "width": 20,
+   "height": 20,
+   "corner": [
+    120,
+    60,
+    0
+   ],
+   "body_name": "Block B"
+  }
+ },
+ [
+  "insert",
+  {
+   "cable_type": "c1",
+   "awg": "18",
+   "a_terminate": true,
+   "a_style": "crimp",
+   "ends": [
+    {
+     "type": "face",
+     "body": "Block A",
+     "index": 0,
+     "point": [
+      5,
+      10,
+      20
+     ]
+    },
+    {
+     "type": "face",
+     "body": "Block B",
+     "index": 0,
+     "point": [
+      125,
+      70,
+      20
+     ]
+    }
+   ]
+  }
+ ],
+ [
+  "insert",
+  {
+   "cable_type": "c1",
+   "awg": "18",
+   "a_terminate": true,
+   "a_style": "crimp",
+   "ends": [
+    {
+     "type": "face",
+     "body": "Block A",
+     "index": 0,
+     "point": [
+      15,
+      10,
+      20
+     ]
+    },
+    {
+     "type": "face",
+     "body": "Block B",
+     "index": 0,
+     "point": [
+      135,
+      70,
+      20
+     ]
+    }
+   ]
+  }
+ ],
+ [
+  "insert",
+  {
+   "cable_type": "c1",
+   "awg": "18",
+   "a_terminate": true,
+   "a_style": "crimp",
+   "ends": [
+    {
+     "type": "face",
+     "body": "Block A",
+     "index": 0,
+     "point": [
+      25,
+      10,
+      20
+     ]
+    },
+    {
+     "type": "face",
+     "body": "Block B",
+     "index": 0,
+     "point": [
+      145,
+      70,
+      20
+     ]
+    }
+   ]
+  }
+ ],
+ [
+  "assemble",
+  {
+   "cables": [
+    {
+     "type": "body",
+     "name": "Cable 1 conductor 1"
+    },
+    {
+     "type": "body",
+     "name": "Cable 2 conductor 1"
+    },
+    {
+     "type": "body",
+     "name": "Cable 3 conductor 1"
+    }
+   ]
+  }
+ ],
+ {
+  "command": "storage.get",
+  "params": {
+   "plugin": "cablecauldron"
+  }
+ },
+ {
+  "command": "inspect.measure",
+  "params": {
+   "names_only": true
+  }
+ }
+]

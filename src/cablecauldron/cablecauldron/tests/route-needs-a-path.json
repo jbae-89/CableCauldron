@@ -1,0 +1,5 @@
+{
+  "entry": "route",
+  "params": {"path": [], "cable_type": "p2"},
+  "expect": {"error": "invalid_input"}
+}

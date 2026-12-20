@@ -1,0 +1,1029 @@
+{
+ "defaults": {
+  "cable_type": "c1",
+  "awg": "18",
+  "a_terminate": true,
+  "b_terminate": true
+ },
+ "cases": [
+  {
+   "name": "P-socket-to-P-block",
+   "a": {
+    "type": "face",
+    "body": "C14 Combo Socket (AC-14-F15) v1",
+    "index": 571,
+    "point": [
+     -79.85000000000014,
+     99.5989142152996,
+     45.815431634159495
+    ]
+   },
+   "b": {
+    "type": "face",
+    "body": "Unnamed (9)",
+    "index": 169,
+    "point": [
+     -26.259710638054894,
+     85.16540156923186,
+     19.199999999999818
+    ]
+   },
+   "params": {
+    "a_style": "solder",
+    "b_style": "crimp"
+   }
+  },
+  {
+   "name": "Y-socket-to-Y-block",
+   "a": {
+    "type": "face",
+    "body": "C14 Combo Socket (AC-14-F15) v001",
+    "index": 7,
+    "point": [
+     -90.34999999999991,
+     98.82908538442723,
+     44.68537246026352
+    ]
+   },
+   "b": {
+    "type": "face",
+    "body": "Unnamed (10)",
+    "index": 169,
+    "point": [
+     -77.46431039273307,
+     86.09299097185493,
+     19.199999999999932
+    ]
+   },
+   "params": {
+    "a_style": "solder",
+    "b_style": "crimp"
+   }
+  },
+  {
+   "name": "W-socket-to-W-block",
+   "a": {
+    "type": "face",
+    "body": "C14 Combo Socket (AC-14-F15) v002",
+    "index": 6,
+    "point": [
+     -85.39999999999998,
+     97.8553277164574,
+     10.558455483527382
+    ]
+   },
+   "b": {
+    "type": "face",
+    "body": "Unnamed (11)",
+    "index": 169,
+    "point": [
+     23.936081219058348,
+     85.18317163457912,
+     19.200000000000273
+    ]
+   },
+   "params": {
+    "a_style": "solder",
+    "b_style": "crimp"
+   }
+  },
+  {
+   "name": "P-socket-to-W-block",
+   "a": {
+    "type": "face",
+    "body": "C14 Combo Socket (AC-14-F15) v1",
+    "index": 571,
+    "point": [
+     -79.85000000000014,
+     99.5989142152996,
+     45.815431634159495
+    ]
+   },
+   "b": {
+    "type": "face",
+    "body": "Unnamed (11)",
+    "index": 160,
+    "point": [
+     45.466100164993364,
+     85.29956992061487,
+     19.200000000000045
+    ]
+   },
+   "params": {
+    "a_style": "solder",
+    "b_style": "crimp"
+   }
+  },
+  {
+   "name": "Y-socket-to-P-block",
+   "a": {
+    "type": "face",
+    "body": "C14 Combo Socket (AC-14-F15) v001",
+    "index": 7,
+    "point": [
+     -90.34999999999991,
+     98.82908538442723,
+     44.68537246026352
+    ]
+   },
+   "b": {
+    "type": "face",
+    "body": "Unnamed (9)",
+    "index": 160,
+    "point": [
+     -4.699321039577066,
+     84.9560773983729,
+     19.19999999999959
+    ]
+   },
+   "params": {
+    "a_style": "solder",
+    "b_style": "crimp"
+   }
+  },
+  {
+   "name": "W-socket-to-Y-block",
+   "a": {
+    "type": "face",
+    "body": "C14 Combo Socket (AC-14-F15) v002",
+    "index": 6,
+    "point": [
+     -85.39999999999998,
+     97.8553277164574,
+     10.558455483527382
+    ]
+   },
+   "b": {
+    "type": "face",
+    "body": "Unnamed (10)",
+    "index": 160,
+    "point": [
+     -55.18519923744793,
+     85.4231096641627,
+     19.200000000000045
+    ]
+   },
+   "params": {
+    "a_style": "solder",
+    "b_style": "crimp"
+   }
+  },
+  {
+   "name": "P-block-to-Y-block",
+   "a": {
+    "type": "face",
+    "body": "Unnamed (9)",
+    "index": 187,
+    "point": [
+     -15.374853753386487,
+     84.9560773983729,
+     19.199999999999818
+    ]
+   },
+   "b": {
+    "type": "face",
+    "body": "Unnamed (10)",
+    "index": 187,
+    "point": [
+     -65.74429234124307,
+     85.854868452765,
+     19.199999999999818
+    ]
+   },
+   "params": {
+    "a_style": "crimp",
+    "b_style": "crimp"
+   }
+  },
+  {
+   "name": "W-block-to-P-block",
+   "a": {
+    "type": "face",
+    "body": "Unnamed (11)",
+    "index": 187,
+    "point": [
+     34.95511979456547,
+     85.04728512588585,
+     19.200000000000045
+    ]
+   },
+   "b": {
+    "type": "face",
+    "body": "Unnamed (9)",
+    "index": 196,
+    "point": [
+     -10.141749481911285,
+     85.16540156923186,
+     19.200000000000045
+    ]
+   },
+   "params": {
+    "a_style": "crimp",
+    "b_style": "crimp"
+   }
+  },
+  {
+   "name": "P-block-to-P-tn",
+   "a": {
+    "type": "face",
+    "body": "Unnamed (9)",
+    "index": 178,
+    "point": [
+     -20.189309683143666,
+     85.79337408180852,
+     19.19999999999959
+    ]
+   },
+   "b": {
+    "type": "face",
+    "body": "tn.1.1.1.1",
+    "index": 32,
+    "point": [
+     51.39398587889187,
+     -54.658644167840336,
+     18.752740000030826
+    ]
+   },
+   "params": {
+    "a_style": "crimp",
+    "b_style": "crimp"
+   },
+   "rules": {
+    "rise": 25.0
+   }
+  },
+  {
+   "name": "Y-block-to-W-tn",
+   "a": {
+    "type": "face",
+    "body": "Unnamed (10)",
+    "index": 178,
+    "point": [
+     -71.80325578416569,
+     85.28285689414386,
+     19.199999999999932
+    ]
+   },
+   "b": {
+    "type": "face",
+    "body": "tn.1.1.1.1",
+    "index": 90,
+    "point": [
+     61.897736047223574,
+     -54.482134525113004,
+     18.752740000030826
+    ]
+   },
+   "params": {
+    "a_style": "crimp",
+    "b_style": "crimp"
+   },
+   "rules": {
+    "rise": 25.0
+   }
+  },
+  {
+   "name": "W-socket-to-Y-tn",
+   "a": {
+    "type": "face",
+    "body": "C14 Combo Socket (AC-14-F15) v002",
+    "index": 6,
+    "point": [
+     -85.39999999999998,
+     97.8553277164574,
+     10.558455483527382
+    ]
+   },
+   "b": {
+    "type": "face",
+    "body": "tn.1.1.1.1",
+    "index": 62,
+    "point": [
+     39.776999572867794,
+     -53.88900153536582,
+     18.752740000031054
+    ]
+   },
+   "params": {
+    "a_style": "solder",
+    "b_style": "crimp"
+   },
+   "rules": {
+    "rise": 25.0
+   }
+  },
+  {
+   "name": "R-socket-to-R-block",
+   "a": {
+    "type": "face",
+    "body": "C14 Combo Socket (AC-14-F15) v002",
+    "index": 2,
+    "point": [
+     -84.6,
+     101.04184779670703,
+     11.865826247420557
+    ]
+   },
+   "b": {
+    "type": "face",
+    "body": "Unnamed (10)",
+    "index": 264,
+    "point": [
+     -77.33649807595441,
+     81.01413242842949,
+     19.200000000000045
+    ]
+   },
+   "params": {
+    "a_style": "solder",
+    "b_style": "crimp"
+   }
+  },
+  {
+   "name": "R-block-to-R-tn",
+   "a": {
+    "type": "face",
+    "body": "Unnamed (10)",
+    "index": 282,
+    "point": [
+     -65.00697490335563,
+     80.85691857009061,
+     19.200000000000045
+    ]
+   },
+   "b": {
+    "type": "face",
+    "body": "tn.1.1.1.1",
+    "index": 62,
+    "point": [
+     39.5770390042577,
+     -54.159257966937076,
+     18.752740000030826
+    ]
+   },
+   "params": {
+    "a_style": "crimp",
+    "b_style": "crimp"
+   },
+   "rules": {
+    "rise": 25.0
+   }
+  },
+  {
+   "name": "B-socket-to-B-block",
+   "a": {
+    "type": "face",
+    "body": "C14 Combo Socket (AC-14-F15) v1",
+    "index": 571,
+    "point": [
+     -79.84999999999997,
+     100.49222591268557,
+     44.83703209496099
+    ]
+   },
+   "b": {
+    "type": "face",
+    "body": "Unnamed (9)",
+    "index": 264,
+    "point": [
+     -26.846076253261913,
+     81.06600108513504,
+     19.199999999999818
+    ]
+   },
+   "params": {
+    "a_style": "solder",
+    "b_style": "crimp"
+   }
+  },
+  {
+   "name": "B-block-to-B-tn",
+   "a": {
+    "type": "face",
+    "body": "Unnamed (9)",
+    "index": 291,
+    "point": [
+     -9.662781617153996,
+     80.91013969594388,
+     19.200000000000045
+    ]
+   },
+   "b": {
+    "type": "face",
+    "body": "tn.1.1.1.1",
+    "index": 32,
+    "point": [
+     49.18316820531447,
+     -44.66881714045965,
+     18.752740000030826
+    ]
+   },
+   "params": {
+    "a_style": "crimp",
+    "b_style": "crimp"
+   },
+   "rules": {
+    "rise": 25.0
+   }
+  },
+  {
+   "name": "G-block-to-G-tn",
+   "a": {
+    "type": "face",
+    "body": "Unnamed (11)",
+    "index": 264,
+    "point": [
+     23.25327551710859,
+     80.61691266560166,
+     19.200000000000045
+    ]
+   },
+   "b": {
+    "type": "face",
+    "body": "tn.1.1.1.1",
+    "index": 90,
+    "point": [
+     58.44452909368067,
+     -44.53393702758939,
+     18.752740000031054
+    ]
+   },
+   "params": {
+    "a_style": "crimp",
+    "b_style": "crimp"
+   },
+   "rules": {
+    "rise": 25.0
+   }
+  },
+  {
+   "name": "G-block2-to-G-tn",
+   "a": {
+    "type": "face",
+    "body": "Unnamed (11)",
+    "index": 255,
+    "point": [
+     45.34633462772388,
+     80.65141863340045,
+     19.200000000000045
+    ]
+   },
+   "b": {
+    "type": "face",
+    "body": "tn.1.1.1.1",
+    "index": 90,
+    "point": [
+     58.44452909368067,
+     -44.53393702758939,
+     18.752740000031054
+    ]
+   },
+   "params": {
+    "a_style": "crimp",
+    "b_style": "crimp"
+   },
+   "rules": {
+    "rise": 25.0
+   }
+  },
+  {
+   "name": "dressed-RBG-over-shield",
+   "a": {
+    "type": "face",
+    "body": "Unnamed (10)",
+    "index": 282,
+    "point": [
+     -65.00697490335563,
+     80.85691857009061,
+     19.200000000000045
+    ]
+   },
+   "b": {
+    "type": "face",
+    "body": "tn.1.1.1.1",
+    "index": 62,
+    "point": [
+     39.5770390042577,
+     -54.159257966937076,
+     18.752740000030826
+    ]
+   },
+   "params": {
+    "a_style": "crimp",
+    "b_style": "crimp"
+   },
+   "then": [
+    [
+     "insert",
+     {
+      "cable_type": "c1",
+      "awg": "18",
+      "a_terminate": true,
+      "b_terminate": true,
+      "a_style": "crimp",
+      "b_style": "crimp",
+      "ends": [
+       {
+        "type": "face",
+        "body": "Unnamed (9)",
+        "index": 291,
+        "point": [
+         -9.662781617153996,
+         80.91013969594388,
+         19.200000000000045
+        ]
+       },
+       {
+        "type": "face",
+        "body": "tn.1.1.1.1",
+        "index": 32,
+        "point": [
+         49.18316820531447,
+         -44.66881714045965,
+         18.752740000030826
+        ]
+       }
+      ]
+     }
+    ],
+    [
+     "insert",
+     {
+      "cable_type": "c1",
+      "awg": "18",
+      "a_terminate": true,
+      "b_terminate": true,
+      "a_style": "crimp",
+      "b_style": "crimp",
+      "ends": [
+       {
+        "type": "face",
+        "body": "Unnamed (11)",
+        "index": 264,
+        "point": [
+         23.25327551710859,
+         80.61691266560166,
+         19.200000000000045
+        ]
+       },
+       {
+        "type": "face",
+        "body": "tn.1.1.1.1",
+        "index": 90,
+        "point": [
+         58.44452909368067,
+         -44.53393702758939,
+         18.752740000031054
+        ]
+       }
+      ]
+     }
+    ],
+    [
+     "bunch",
+     {
+      "cables": [
+       {
+        "type": "body",
+        "name": "Cable 1 conductor 1"
+       },
+       {
+        "type": "body",
+        "name": "Cable 2 conductor 1"
+       },
+       {
+        "type": "body",
+        "name": "Cable 3 conductor 1"
+       }
+      ]
+     }
+    ]
+   ],
+   "rules": {
+    "rise": 25.0
+   }
+  },
+  {
+   "name": "spade-R-tn-to-R-block",
+   "a": {
+    "type": "face",
+    "body": "tn.1.1.1.1",
+    "index": 62,
+    "point": [
+     39.5770390042577,
+     -54.159257966937076,
+     18.752740000030826
+    ]
+   },
+   "b": {
+    "type": "face",
+    "body": "Unnamed (10)",
+    "index": 282,
+    "point": [
+     -65.00697490335563,
+     80.85691857009061,
+     19.200000000000045
+    ]
+   },
+   "params": {
+    "a_style": "spade",
+    "b_style": "crimp"
+   },
+   "rules": {
+    "rise": 25.0
+   }
+  },
+  {
+   "name": "spade-G-tn-to-G-block",
+   "a": {
+    "type": "face",
+    "body": "tn.1.1.1.1",
+    "index": 90,
+    "point": [
+     58.44452909368067,
+     -44.53393702758939,
+     18.752740000031054
+    ]
+   },
+   "b": {
+    "type": "face",
+    "body": "Unnamed (11)",
+    "index": 255,
+    "point": [
+     45.34633462772388,
+     80.65141863340045,
+     19.200000000000045
+    ]
+   },
+   "params": {
+    "a_style": "spade",
+    "b_style": "crimp"
+   },
+   "rules": {
+    "rise": 25.0
+   }
+  },
+  {
+   "name": "spade-B-tn-to-B-block",
+   "a": {
+    "type": "face",
+    "body": "tn.1.1.1.1",
+    "index": 32,
+    "point": [
+     49.18316820531447,
+     -44.66881714045965,
+     18.752740000030826
+    ]
+   },
+   "b": {
+    "type": "face",
+    "body": "Unnamed (9)",
+    "index": 291,
+    "point": [
+     -9.662781617153996,
+     80.91013969594388,
+     19.200000000000045
+    ]
+   },
+   "params": {
+    "a_style": "spade",
+    "b_style": "crimp"
+   },
+   "rules": {
+    "rise": 25.0
+   }
+  },
+  {
+   "name": "dressed-YWP-sockets",
+   "a": {
+    "type": "face",
+    "body": "C14 Combo Socket (AC-14-F15) v1",
+    "index": 571,
+    "point": [
+     -79.85000000000014,
+     99.5989142152996,
+     45.815431634159495
+    ]
+   },
+   "b": {
+    "type": "face",
+    "body": "Unnamed (9)",
+    "index": 160,
+    "point": [
+     -4.699321039577066,
+     84.9560773983729,
+     19.19999999999959
+    ]
+   },
+   "params": {
+    "a_style": "solder",
+    "b_style": "crimp"
+   },
+   "then": [
+    [
+     "insert",
+     {
+      "cable_type": "c1",
+      "awg": "18",
+      "a_terminate": true,
+      "b_terminate": true,
+      "a_style": "solder",
+      "b_style": "crimp",
+      "ends": [
+       {
+        "type": "face",
+        "body": "C14 Combo Socket (AC-14-F15) v002",
+        "index": 6,
+        "point": [
+         -85.39999999999998,
+         97.8553277164574,
+         10.558455483527382
+        ]
+       },
+       {
+        "type": "face",
+        "body": "Unnamed (11)",
+        "index": 169,
+        "point": [
+         23.936081219058348,
+         85.18317163457912,
+         19.200000000000273
+        ]
+       }
+      ]
+     }
+    ],
+    [
+     "insert",
+     {
+      "cable_type": "c1",
+      "awg": "18",
+      "a_terminate": true,
+      "b_terminate": true,
+      "a_style": "solder",
+      "b_style": "crimp",
+      "ends": [
+       {
+        "type": "face",
+        "body": "C14 Combo Socket (AC-14-F15) v001",
+        "index": 7,
+        "point": [
+         -90.34999999999991,
+         98.82908538442723,
+         44.68537246026352
+        ]
+       },
+       {
+        "type": "face",
+        "body": "Unnamed (10)",
+        "index": 169,
+        "point": [
+         -77.46431039273307,
+         86.09299097185493,
+         19.199999999999932
+        ]
+       }
+      ]
+     }
+    ],
+    [
+     "bunch",
+     {
+      "cables": [
+       {
+        "type": "body",
+        "name": "Cable 1 conductor 1"
+       },
+       {
+        "type": "body",
+        "name": "Cable 2 conductor 1"
+       },
+       {
+        "type": "body",
+        "name": "Cable 3 conductor 1"
+       }
+      ]
+     }
+    ]
+   ],
+   "rules": {
+    "detour": 2.5
+   }
+  },
+  {
+   "name": "dressed-RBG-spades",
+   "a": {
+    "type": "face",
+    "body": "Unnamed (10)",
+    "index": 282,
+    "point": [
+     -65.00697490335563,
+     80.85691857009061,
+     19.200000000000045
+    ]
+   },
+   "b": {
+    "type": "face",
+    "body": "tn.1.1.1.1",
+    "index": 62,
+    "point": [
+     39.5770390042577,
+     -54.159257966937076,
+     18.752740000030826
+    ]
+   },
+   "params": {
+    "awg": "22",
+    "a_style": "solder",
+    "b_style": "spade"
+   },
+   "then": [
+    [
+     "insert",
+     {
+      "cable_type": "c1",
+      "awg": "22",
+      "a_terminate": true,
+      "b_terminate": true,
+      "a_style": "solder",
+      "b_style": "spade",
+      "ends": [
+       {
+        "type": "face",
+        "body": "Unnamed (9)",
+        "index": 291,
+        "point": [
+         -9.662781617153996,
+         80.91013969594388,
+         19.200000000000045
+        ]
+       },
+       {
+        "type": "face",
+        "body": "tn.1.1.1.1",
+        "index": 32,
+        "point": [
+         49.18316820531447,
+         -44.66881714045965,
+         18.752740000030826
+        ]
+       }
+      ]
+     }
+    ],
+    [
+     "insert",
+     {
+      "cable_type": "c1",
+      "awg": "22",
+      "a_terminate": true,
+      "b_terminate": true,
+      "a_style": "solder",
+      "b_style": "spade",
+      "ends": [
+       {
+        "type": "face",
+        "body": "Unnamed (11)",
+        "index": 264,
+        "point": [
+         23.25327551710859,
+         80.61691266560166,
+         19.200000000000045
+        ]
+       },
+       {
+        "type": "face",
+        "body": "tn.1.1.1.1",
+        "index": 90,
+        "point": [
+         58.44452909368067,
+         -44.53393702758939,
+         18.752740000031054
+        ]
+       }
+      ]
+     }
+    ],
+    [
+     "bunch",
+     {
+      "cables": [
+       {
+        "type": "body",
+        "name": "Cable 1 conductor 1"
+       },
+       {
+        "type": "body",
+        "name": "Cable 2 conductor 1"
+       },
+       {
+        "type": "body",
+        "name": "Cable 3 conductor 1"
+       }
+      ]
+     }
+    ]
+   ],
+   "rules": {
+    "rise": 25.0
+   }
+  },
+  {
+   "name": "jumper-12awg-spades",
+   "a": {
+    "type": "face",
+    "body": "tn.1.1.1.1",
+    "index": 11,
+    "point": [
+     70.0,
+     -49.4,
+     18.75
+    ]
+   },
+   "b": {
+    "type": "face",
+    "body": "tn.1.1.1.1",
+    "index": 8,
+    "point": [
+     79.5,
+     -49.4,
+     18.75
+    ]
+   },
+   "params": {
+    "awg": "12",
+    "a_style": "spade",
+    "b_style": "spade"
+   },
+   "rules": {
+    "detour": 6.0
+   }
+  },
+  {
+   "name": "follow-RB",
+   "a": {
+    "type": "face",
+    "body": "Unnamed (10)",
+    "index": 282,
+    "point": [
+     -65.00697490335563,
+     80.85691857009061,
+     19.200000000000045
+    ]
+   },
+   "b": {
+    "type": "face",
+    "body": "tn.1.1.1.1",
+    "index": 62,
+    "point": [
+     39.5770390042577,
+     -54.159257966937076,
+     18.752740000030826
+    ]
+   },
+   "params": {
+    "a_style": "crimp",
+    "b_style": "crimp"
+   },
+   "then": [
+    [
+     "insert",
+     {
+      "cable_type": "c1",
+      "awg": "18",
+      "a_terminate": true,
+      "b_terminate": true,
+      "a_style": "crimp",
+      "b_style": "crimp",
+      "ends": [
+       {
+        "type": "face",
+        "body": "Unnamed (9)",
+        "index": 291,
+        "point": [
+         -9.662781617153996,
+         80.91013969594388,
+         19.200000000000045
+        ]
+       },
+       {
+        "type": "face",
+        "body": "tn.1.1.1.1",
+        "index": 32,
+        "point": [
+         49.18316820531447,
+         -44.66881714045965,
+         18.752740000030826
+        ]
+       }
+      ]
+     }
+    ]
+   ],
+   "rules": {
+    "rise": 25.0,
+    "together": 0.5
+   }
+  }
+ ]
+}

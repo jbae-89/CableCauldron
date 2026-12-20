@@ -1,0 +1,5 @@
+{
+  "entry": "cable",
+  "params": {"cable": [{"type": "body", "name": "No such body"}]},
+  "expect": {"error": "invalid_input"}
+}

@@ -1,0 +1,98 @@
+{
+ "cable_type": [
+  "p1"
+ ],
+ "awg": [
+  "22"
+ ],
+ "colors": [
+  "nec",
+  "tia568"
+ ],
+ "jacket_color": [
+  "scheme"
+ ],
+ "jacket_color_hex": [
+  ""
+ ],
+ "name": [
+  "Cable"
+ ],
+ "a_terminate": [
+  false
+ ],
+ "a_style": [
+  "solder"
+ ],
+ "strip_a_jacket": [
+  0
+ ],
+ "strip_a_insulation": [
+  0
+ ],
+ "b_terminate": [
+  false
+ ],
+ "b_style": [
+  "solder"
+ ],
+ "strip_b_jacket": [
+  0
+ ],
+ "strip_b_insulation": [
+  0
+ ],
+ "layout": [
+  "round"
+ ],
+ "sizes": [
+  "gauge"
+ ],
+ "conductor_diameter": [
+  0.644
+ ],
+ "insulation_diameter": [
+  1.144
+ ],
+ "jacket": [
+  true,
+  false
+ ],
+ "jacket_diameter": [
+  0
+ ],
+ "twist": [
+  false
+ ],
+ "lay_length": [
+  23,
+  10.0,
+  11.0,
+  14.0,
+  18.0,
+  23.0,
+  28.0,
+  36.0,
+  44.0,
+  53.0,
+  63.0,
+  78.0,
+  97.0,
+  118.0
+ ],
+ "roll": [
+  0
+ ],
+ "min_bend": [
+  2
+ ],
+ "lead_a": [
+  0
+ ],
+ "lead_b": [
+  0
+ ],
+ "component": [
+  true
+ ]
+}

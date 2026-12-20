@@ -1,0 +1,7 @@
+{
+  "entry": "samples",
+  "params": {"length": 60, "awg": "20", "colors": "auto", "strip": true},
+  "expect": {
+    "reply": {"result": {"cables": 16}}
+  }
+}
