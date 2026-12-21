@@ -1,4 +1,0 @@
-{
-  "entry": "panel",
-  "params": {"panel": "cables", "event": "select", "path": "/cables", "row": "No such cable", "value": null}
-}

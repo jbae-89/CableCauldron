@@ -3,13 +3,13 @@
 //! cable ties, or a spiral wrap. Each is laid only where the wires really run together (their
 //! routes as drawn, touching), so it stops where a wire leaves and starts again where wires meet.
 
-use crate::cable::{assign_looks, get_u64, hide_sketches, plastic_look, strings, Fix, Place};
-use crate::geom::{add, cross, dist, dot, lerp, scale, sub, unit, V3};
+use crate::cable::{Fix, Place, assign_looks, get_u64, hide_sketches, plastic_look, strings};
+use crate::geom::{V3, add, cross, dist, dot, lerp, scale, sub, unit};
 use crate::host::{Error, Host, Result};
 use crate::path::{CurveRef, Path, PathPick};
-use crate::route::{fillet_radii, Plan};
+use crate::route::{Plan, fillet_radii};
 use crate::store::{CableRecord, Document};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 /// What a dressing is, as picked.
@@ -102,7 +102,10 @@ pub fn resample(poly: &[V3], step: f64) -> Vec<V3> {
         }
         carry = len - (s - step);
     }
-    if out.last().is_none_or(|l| dist(*l, poly[poly.len() - 1]) > 1e-6) {
+    if out
+        .last()
+        .is_none_or(|l| dist(*l, poly[poly.len() - 1]) > 1e-6)
+    {
         out.push(poly[poly.len() - 1]);
     }
     out
@@ -114,7 +117,11 @@ fn nearest_on(poly: &[V3], p: V3) -> (V3, f64) {
     for w in poly.windows(2) {
         let d = sub(w[1], w[0]);
         let l2 = dot(d, d);
-        let t = if l2 < 1e-12 { 0.0 } else { (dot(sub(p, w[0]), d) / l2).clamp(0.0, 1.0) };
+        let t = if l2 < 1e-12 {
+            0.0
+        } else {
+            (dot(sub(p, w[0]), d) / l2).clamp(0.0, 1.0)
+        };
         let q = add(w[0], scale(d, t));
         let e = dist(p, q);
         if e < best.1 {
@@ -139,7 +146,8 @@ pub fn shared_runs(polys: &[Vec<V3>], radii: &[f64], all: bool) -> Vec<Run> {
     for &i in &order {
         // (Already in a run laid along another wire: not again.)
         let covered = |runs: &[Run], p: V3| {
-            runs.iter().any(|r| r.members.contains(&i) && nearest_on(&r.center, p).1 < r.radius)
+            runs.iter()
+                .any(|r| r.members.contains(&i) && nearest_on(&r.center, p).1 < r.radius)
         };
         let mut cur: Option<(Vec<usize>, Vec<V3>, f64)> = None;
         let mut done: Vec<(Vec<usize>, Vec<V3>, f64)> = Vec::new();
@@ -166,15 +174,25 @@ pub fn shared_runs(polys: &[Vec<V3>], radii: &[f64], all: bool) -> Vec<Run> {
             }
             let mut members: Vec<usize> = near.iter().map(|x| x.0).collect();
             members.sort();
-            let ok = if all { members.len() == n } else { members.len() >= 2 };
+            let ok = if all {
+                members.len() == n
+            } else {
+                members.len() >= 2
+            };
             if !ok || covered(&runs, p) {
                 if let Some(c) = cur.take() {
                     done.push(c);
                 }
                 continue;
             }
-            let c = scale(near.iter().fold([0.0; 3], |s, (_, q)| add(s, *q)), 1.0 / near.len() as f64);
-            let r = near.iter().map(|(j, q)| dist(c, *q) + radii[*j]).fold(0.0, f64::max);
+            let c = scale(
+                near.iter().fold([0.0; 3], |s, (_, q)| add(s, *q)),
+                1.0 / near.len() as f64,
+            );
+            let r = near
+                .iter()
+                .map(|(j, q)| dist(c, *q) + radii[*j])
+                .fold(0.0, f64::max);
             match &mut cur {
                 Some((m, pts, rad)) if *m == members => {
                     pts.push(c);
@@ -193,7 +211,11 @@ pub fn shared_runs(polys: &[Vec<V3>], radii: &[f64], all: bool) -> Vec<Run> {
         }
         for (members, center, radius) in done {
             if poly_len(&center) >= MIN_RUN {
-                runs.push(Run { center, radius, members });
+                runs.push(Run {
+                    center,
+                    radius,
+                    members,
+                });
             }
         }
     }
@@ -229,8 +251,12 @@ pub fn run_corners(center: &[V3], least: f64) -> Option<(Vec<V3>, Vec<f64>)> {
             continue;
         };
         while m + 1 < center.len() {
-            let Some(e) = unit(sub(center[m + 1], a)) else { break };
-            if dot(d, e) < 0.9994 || unit(sub(center[m + 1], center[m])).is_none_or(|f| dot(d, f) < 0.9994) {
+            let Some(e) = unit(sub(center[m + 1], a)) else {
+                break;
+            };
+            if dot(d, e) < 0.9994
+                || unit(sub(center[m + 1], center[m])).is_none_or(|f| dot(d, f) < 0.9994)
+            {
                 break;
             }
             m += 1;
@@ -247,7 +273,9 @@ pub fn run_corners(center: &[V3], least: f64) -> Option<(Vec<V3>, Vec<f64>)> {
     let mut radii = vec![least];
     for w in stretches.windows(2) {
         let ((a0, a1), (b0, b1)) = (w[0], w[1]);
-        let (Some(u), Some(v)) = (unit(sub(a1, a0)), unit(sub(b1, b0))) else { continue };
+        let (Some(u), Some(v)) = (unit(sub(a1, a0)), unit(sub(b1, b0))) else {
+            continue;
+        };
         let turn = dot(u, v).clamp(-1.0, 1.0).acos();
         if turn < 0.035 {
             continue;
@@ -256,7 +284,11 @@ pub fn run_corners(center: &[V3], least: f64) -> Option<(Vec<V3>, Vec<f64>)> {
         let w0 = sub(a1, b0);
         let (b, d, e) = (dot(u, v), dot(u, w0), dot(v, w0));
         let den = 1.0 - b * b;
-        let (s, t) = if den.abs() < 1e-9 { (0.0, e) } else { ((b * e - d) / den, (e - b * d) / den) };
+        let (s, t) = if den.abs() < 1e-9 {
+            (0.0, e)
+        } else {
+            ((b * e - d) / den, (e - b * d) / den)
+        };
         let corner = scale(add(add(a1, scale(u, s)), add(b0, scale(v, t))), 0.5);
         let chord = dist(a1, b0);
         let r = (chord / (2.0 * (turn / 2.0).sin())).max(least);
@@ -273,13 +305,21 @@ pub(crate) fn route_points(h: &mut dyn Host, rec: &CableRecord) -> Result<Vec<V3
     let picks = crate::cable::route_as_drawn(h, &rec.path)?;
     let ids: std::collections::BTreeSet<u64> = picks
         .iter()
-        .filter_map(|p| if let PathPick::Curve(r) = p { Some(r.sketch) } else { None })
+        .filter_map(|p| {
+            if let PathPick::Curve(r) = p {
+                Some(r.sketch)
+            } else {
+                None
+            }
+        })
         .collect();
     let sketches = crate::path::inspect_sketches(h, ids)?;
     let mut poly: Vec<V3> = Vec::new();
     for p in &picks {
         let PathPick::Curve(r) = p else { continue };
-        let Some(sk) = sketches.get(&r.sketch) else { continue };
+        let Some(sk) = sketches.get(&r.sketch) else {
+            continue;
+        };
         let mut pts = crate::path::curve_points(sk, r);
         if pts.is_empty() {
             continue;
@@ -309,11 +349,19 @@ pub(crate) fn route_points(h: &mut dyn Host, rec: &CableRecord) -> Result<Vec<V3
 fn frames(pts: &[V3]) -> Vec<(V3, V3)> {
     let n = pts.len();
     let tangent = |k: usize| {
-        let (a, b) = if k + 1 < n { (pts[k], pts[k + 1]) } else { (pts[k - 1], pts[k]) };
+        let (a, b) = if k + 1 < n {
+            (pts[k], pts[k + 1])
+        } else {
+            (pts[k - 1], pts[k])
+        };
         unit(sub(b, a)).unwrap_or([1.0, 0.0, 0.0])
     };
     let t0 = tangent(0);
-    let up = if t0[2].abs() < 0.9 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] };
+    let up = if t0[2].abs() < 0.9 {
+        [0.0, 0.0, 1.0]
+    } else {
+        [1.0, 0.0, 0.0]
+    };
     let mut r = unit(cross(t0, up)).unwrap_or([0.0, 1.0, 0.0]);
     let mut out = Vec::with_capacity(n);
     let mut t = t0;
@@ -328,7 +376,11 @@ fn frames(pts: &[V3]) -> Vec<(V3, V3)> {
                 let tl = sub(t, scale(v1, 2.0 / c1 * dot(v1, t)));
                 let v2 = sub(tk, tl);
                 let c2 = dot(v2, v2);
-                r = if c2 > 1e-12 { sub(rl, scale(v2, 2.0 / c2 * dot(v2, rl))) } else { rl };
+                r = if c2 > 1e-12 {
+                    sub(rl, scale(v2, 2.0 / c2 * dot(v2, rl)))
+                } else {
+                    rl
+                };
             }
             t = tk;
         }
@@ -362,11 +414,18 @@ pub fn helix_controls(center: &[V3], radius: f64, pitch: f64) -> Vec<Vec<V3>> {
         while seg + 2 < acc.len() && acc[seg + 1] < s {
             seg += 1;
         }
-        let f = if acc[seg + 1] > acc[seg] { (s - acc[seg]) / (acc[seg + 1] - acc[seg]) } else { 0.0 };
+        let f = if acc[seg + 1] > acc[seg] {
+            (s - acc[seg]) / (acc[seg + 1] - acc[seg])
+        } else {
+            0.0
+        };
         let c = lerp(center[seg], center[seg + 1], f.clamp(0.0, 1.0));
         let (u, v) = fr[seg];
         let th = std::f64::consts::TAU * s / pitch;
-        pts.push(add(c, add(scale(u, radius * th.cos()), scale(v, radius * th.sin()))));
+        pts.push(add(
+            c,
+            add(scale(u, radius * th.cos()), scale(v, radius * th.sin())),
+        ));
     }
     let max = 400;
     let mut out = Vec::new();
@@ -397,25 +456,41 @@ pub fn helix_controls(center: &[V3], radius: f64, pitch: f64) -> Vec<Vec<V3>> {
 
 /// Sweep `circles` (radii: one for a solid wire, two for a tube) along `picks` in sketch
 /// `route_sketch`: the features made and the bodies.
-fn sweep_round(h: &mut dyn Host, name: &str, route_sketch: u64, picks: &[PathPick], circles: &[f64], start_dir: Option<V3>) -> Result<(Vec<u64>, Vec<String>)> {
+fn sweep_round(
+    h: &mut dyn Host,
+    name: &str,
+    route_sketch: u64,
+    picks: &[PathPick],
+    circles: &[f64],
+    start_dir: Option<V3>,
+) -> Result<(Vec<u64>, Vec<String>)> {
     let path = Path::resolve(h, picks, false)?;
     // (Square to the path where it starts: a profile at a slant to it sweeps a wire whose
     // thickness comes and goes.)
-    let dir = start_dir.or_else(|| path.segments.first().and_then(|s| s.entry_dir())).unwrap_or_else(|| {
-        // A spline: the way from its first point to its second.
-        let a = path.start();
-        let b = path.segments.first().map(|s| s.exit()).unwrap_or(a);
-        unit(sub(b, a)).unwrap_or([1.0, 0.0, 0.0])
-    });
+    let dir = start_dir
+        .or_else(|| path.segments.first().and_then(|s| s.entry_dir()))
+        .unwrap_or_else(|| {
+            // A spline: the way from its first point to its second.
+            let a = path.start();
+            let b = path.segments.first().map(|s| s.exit()).unwrap_or(a);
+            unit(sub(b, a)).unwrap_or([1.0, 0.0, 0.0])
+        });
     let f = crate::cable::square_frame(path.start(), dir);
     let sk = h.run("sketch.create", &json!({"plane": {"origin": f.origin, "x_dir": f.x, "y_dir": f.y}, "name": format!("{name} profile")}))?;
     let sketch = get_u64(&sk, "sketch", "sketch.create")?;
     for r in circles {
-        h.run("sketch.circle.center", &json!({"center": [0.0, 0.0], "radius": r}))?;
+        h.run(
+            "sketch.circle.center",
+            &json!({"center": [0.0, 0.0], "radius": r}),
+        )?;
     }
     h.run("sketch.finish", &json!({}))?;
     hide_sketches(h, &[sketch, route_sketch])?;
-    let inside = if circles.len() >= 2 { (circles[0] + circles[1]) / 2.0 } else { 0.0 };
+    let inside = if circles.len() >= 2 {
+        (circles[0] + circles[1]) / 2.0
+    } else {
+        0.0
+    };
     let mut args = json!({"sketch": sketch, "profiles": [{"point": [inside, 0.0]}], "exact_regions": true, "name": name, "body_name": name});
     if let (Some(a), Some(p)) = (args.as_object_mut(), path.sweep_args().as_object()) {
         a.extend(p.clone());
@@ -427,16 +502,34 @@ fn sweep_round(h: &mut dyn Host, name: &str, route_sketch: u64, picks: &[PathPic
 }
 
 /// A tube from `r_in` to `r_out` along a planned route.
-fn tube(h: &mut dyn Host, name: &str, plan: &Plan, r_in: f64, r_out: f64) -> Result<(Vec<u64>, Vec<String>)> {
-    let (route_sketch, picks, _) = crate::cable::draw_plan(h, &format!("{name} route"), plan, [Fix::Free, Fix::Free])?;
+fn tube(
+    h: &mut dyn Host,
+    name: &str,
+    plan: &Plan,
+    r_in: f64,
+    r_out: f64,
+) -> Result<(Vec<u64>, Vec<String>)> {
+    let (route_sketch, picks, _) =
+        crate::cable::draw_plan(h, &format!("{name} route"), plan, [Fix::Free, Fix::Free])?;
     sweep_round(h, name, route_sketch, &picks, &[r_out, r_in], None)
 }
 
 /// A wire `r` round along splines over `controls` (one after another).
-fn helix_wire(h: &mut dyn Host, name: &str, controls: &[Vec<V3>], r: f64) -> Result<(Vec<u64>, Vec<String>)> {
-    let made = h.run("sketch.create", &json!({"plane": "XY", "name": format!("{name} route")}))?;
+fn helix_wire(
+    h: &mut dyn Host,
+    name: &str,
+    controls: &[Vec<V3>],
+    r: f64,
+) -> Result<(Vec<u64>, Vec<String>)> {
+    let made = h.run(
+        "sketch.create",
+        &json!({"plane": "XY", "name": format!("{name} route")}),
+    )?;
     let sketch = get_u64(&made, "sketch", "sketch.create")?;
-    h.run("sketch.options", &json!({"sketch": sketch, "sketch_3d": true}))?;
+    h.run(
+        "sketch.options",
+        &json!({"sketch": sketch, "sketch_3d": true}),
+    )?;
     let mut picks = Vec::new();
     for c in controls {
         let made = h.run("sketch.spline3d.control_point", &json!({"points": c}))?;
@@ -451,19 +544,31 @@ fn helix_wire(h: &mut dyn Host, name: &str, controls: &[Vec<V3>], r: f64) -> Res
     }
     h.run("sketch.finish", &json!({}))?;
     // (A clamped spline leaves its first point toward its second.)
-    let start_dir = controls.first().filter(|c| c.len() >= 2).and_then(|c| unit(sub(c[1], c[0])));
+    let start_dir = controls
+        .first()
+        .filter(|c| c.len() >= 2)
+        .and_then(|c| unit(sub(c[1], c[0])));
     sweep_round(h, name, sketch, &picks, &[r], start_dir)
 }
 
 /// Round the wires at a place along a run: their middle there and how far out the furthest
 /// reaches (each wire's nearest point to `p`, and its radius).
 fn wrap_at(polys: &[Vec<V3>], radii: &[f64], members: &[usize], p: V3) -> (V3, f64) {
-    let near: Vec<(V3, f64)> = members.iter().map(|m| (nearest_on(&polys[*m], p).0, radii[*m])).collect();
+    let near: Vec<(V3, f64)> = members
+        .iter()
+        .map(|m| (nearest_on(&polys[*m], p).0, radii[*m]))
+        .collect();
     if near.is_empty() {
         return (p, 0.0);
     }
-    let c = scale(near.iter().fold([0.0; 3], |s, (q, _)| add(s, *q)), 1.0 / near.len() as f64);
-    let r = near.iter().map(|(q, r)| dist(*q, c) + r).fold(0.0, f64::max);
+    let c = scale(
+        near.iter().fold([0.0; 3], |s, (q, _)| add(s, *q)),
+        1.0 / near.len() as f64,
+    );
+    let r = near
+        .iter()
+        .map(|(q, r)| dist(*q, c) + r)
+        .fold(0.0, f64::max);
     (c, r)
 }
 
@@ -518,10 +623,18 @@ fn band_places(center: &[V3], width: f64, spacing: f64) -> Vec<f64> {
     // run allows.)
     let n = ((total / spacing).floor() as usize).max(1);
     let lead = ((total - (n - 1) as f64 * spacing) / 2.0).max(first);
-    let gap = if n > 1 { ((total - 2.0 * lead).max(0.0) / (n - 1) as f64).min(spacing) } else { 0.0 };
+    let gap = if n > 1 {
+        ((total - 2.0 * lead).max(0.0) / (n - 1) as f64).min(spacing)
+    } else {
+        0.0
+    };
     let mut out: Vec<f64> = Vec::new();
     for k in 0..n {
-        let want = if n == 1 { (first + last) / 2.0 } else { lead + k as f64 * gap };
+        let want = if n == 1 {
+            (first + last) / 2.0
+        } else {
+            lead + k as f64 * gap
+        };
         let mut found = None;
         for d in 0..=((spacing / 2.0) as usize) {
             for s in [want + d as f64, want - d as f64] {
@@ -549,9 +662,19 @@ fn band_places(center: &[V3], width: f64, spacing: f64) -> Vec<f64> {
 /// A cable tie's head: a small block on the band, on the side away from what the run lies on
 /// (up, unless the run goes up; then out sideways). Only on runs square to the axes (as routes
 /// are laid); elsewhere the band alone.
-fn tie_head(h: &mut dyn Host, name: &str, a: V3, b: V3, r_out: f64) -> Result<Option<(u64, Vec<String>)>> {
-    let Some(d) = unit(sub(b, a)) else { return Ok(None) };
-    let axis = (0..3).max_by(|i, j| d[*i].abs().total_cmp(&d[*j].abs())).unwrap_or(0);
+fn tie_head(
+    h: &mut dyn Host,
+    name: &str,
+    a: V3,
+    b: V3,
+    r_out: f64,
+) -> Result<Option<(u64, Vec<String>)>> {
+    let Some(d) = unit(sub(b, a)) else {
+        return Ok(None);
+    };
+    let axis = (0..3)
+        .max_by(|i, j| d[*i].abs().total_cmp(&d[*j].abs()))
+        .unwrap_or(0);
     if d[axis].abs() < 0.999 {
         return Ok(None);
     }
@@ -632,7 +755,13 @@ pub fn hull_loop(c2: &[[f64; 2]], out: f64) -> Vec<[f64; 2]> {
 /// of their circles; `near`: each wire's middle and radius).
 pub fn outline_radii(c: V3, u: V3, v: V3, near: &[(V3, f64)]) -> Vec<f64> {
     let r = near.iter().map(|(_, r)| *r).fold(0.0, f64::max);
-    let c2: Vec<[f64; 2]> = near.iter().map(|(q, _)| { let d = sub(*q, c); [dot(d, u), dot(d, v)] }).collect();
+    let c2: Vec<[f64; 2]> = near
+        .iter()
+        .map(|(q, _)| {
+            let d = sub(*q, c);
+            [dot(d, u), dot(d, v)]
+        })
+        .collect();
     let poly = hull_loop(&c2, r);
     (0..72)
         .map(|j| {
@@ -722,7 +851,15 @@ fn round_run(pts: &[V3], fr: &[(V3, V3)], ds: f64, top: f64, s: f64, phi: f64, r
 /// over its own wrap. `r`: out to the cord's middle where it lies on the wires, `d` the cord's
 /// width. Points every `ds` along the run (`pts`, `fr` its frames); the cord's control points.
 /// `outline(s, angle)`: how far out the wires reach there (the cord lies on them, pulled tight).
-pub fn lacing_points(pts: &[V3], fr: &[(V3, V3)], ds: f64, outline: &dyn Fn(f64, f64) -> f64, r: f64, d: f64, stitch: f64) -> Vec<V3> {
+pub fn lacing_points(
+    pts: &[V3],
+    fr: &[(V3, V3)],
+    ds: f64,
+    outline: &dyn Fn(f64, f64) -> f64,
+    r: f64,
+    d: f64,
+    stitch: f64,
+) -> Vec<V3> {
     use std::f64::consts::TAU;
     let total = ds * (pts.len().saturating_sub(1)) as f64;
     let top = top_angle(unit(sub(pts[1], pts[0])).unwrap_or([1.0, 0.0, 0.0]), fr[0]);
@@ -767,7 +904,12 @@ pub fn lacing_points(pts: &[V3], fr: &[(V3, V3)], ds: f64, outline: &dyn Fn(f64,
         let nu = 72;
         for j in 1..=nu {
             let u = j as f64 / nu as f64;
-            let (h00, h10, h01, h11) = (2.0 * u.powi(3) - 3.0 * u * u + 1.0, u.powi(3) - 2.0 * u * u + u, -2.0 * u.powi(3) + 3.0 * u * u, u.powi(3) - u * u);
+            let (h00, h10, h01, h11) = (
+                2.0 * u.powi(3) - 3.0 * u * u + 1.0,
+                u.powi(3) - 2.0 * u * u + u,
+                -2.0 * u.powi(3) + 3.0 * u * u,
+                u.powi(3) - u * u,
+            );
             let s = h00 * s0 + h10 * v + h01 * s1 + h11 * v;
             out.push((s, -(TAU + delta) * smm(u), r + lift * sm((u - 0.65) / 0.3)));
         }
@@ -775,7 +917,11 @@ pub fn lacing_points(pts: &[V3], fr: &[(V3, V3)], ds: f64, outline: &dyn Fn(f64,
         let over = sk + wrap_len + 1.5 * d;
         let m = (((over - sk) / step).ceil() as usize).max(1);
         for j in 1..=m {
-            out.push((sk + (over - sk) * j as f64 / m as f64, -delta - TAU, r + lift));
+            out.push((
+                sk + (over - sk) * j as f64 / m as f64,
+                -delta - TAU,
+                r + lift,
+            ));
         }
         cur = (over, -delta, r + lift);
         k += 1;
@@ -785,7 +931,17 @@ pub fn lacing_points(pts: &[V3], fr: &[(V3, V3)], ds: f64, outline: &dyn Fn(f64,
     // whatever it's lifted over itself.)
     let raw: Vec<V3> = out
         .iter()
-        .map(|(s, phi, rho)| round_run(pts, fr, ds, top, *s, *phi, outline(*s, top + *phi) + d / 2.0 + 0.05 + (*rho - r)))
+        .map(|(s, phi, rho)| {
+            round_run(
+                pts,
+                fr,
+                ds,
+                top,
+                *s,
+                *phi,
+                outline(*s, top + *phi) + d / 2.0 + 0.05 + (*rho - r),
+            )
+        })
         .collect();
     // (Corners rounded off (cut twice), then evenly spaced: a spline over a sharp corner, or over
     // points bunched where the cord turns slowly, has cusps, and the cord swept along it folds.)
@@ -822,12 +978,31 @@ pub fn chaikin(p: &[V3]) -> Vec<V3> {
 /// width kept along the run (the sweep's turn fixed by the run's way): one piece along each
 /// straight, a bend in parts of 30 degrees or less; the turns run on from piece to piece.
 #[allow(clippy::too_many_arguments)]
-fn spiral_band_tight(h: &mut dyn Host, name: &str, part: &Plan, pts: &[V3], fr: &[(V3, V3)], ds: f64, outline: &dyn Fn(f64, f64) -> f64, thick: f64, width: f64, pitch: f64) -> Result<(Vec<u64>, Vec<String>)> {
+fn spiral_band_tight(
+    h: &mut dyn Host,
+    name: &str,
+    part: &Plan,
+    pts: &[V3],
+    fr: &[(V3, V3)],
+    ds: f64,
+    outline: &dyn Fn(f64, f64) -> f64,
+    thick: f64,
+    width: f64,
+    pitch: f64,
+) -> Result<(Vec<u64>, Vec<String>)> {
     let total = ds * (pts.len() - 1) as f64;
     let top = top_angle(unit(sub(pts[1], pts[0])).unwrap_or([1.0, 0.0, 0.0]), fr[0]);
     let at = |s: f64| {
         let phi = std::f64::consts::TAU * s / pitch;
-        round_run(pts, fr, ds, top, s.clamp(0.0, total), phi, outline(s.clamp(0.0, total), top + phi) + thick / 2.0 + 0.05)
+        round_run(
+            pts,
+            fr,
+            ds,
+            top,
+            s.clamp(0.0, total),
+            phi,
+            outline(s.clamp(0.0, total), top + phi) + thick / 2.0 + 0.05,
+        )
     };
     // The pieces: (from, to along the run, the run's way there).
     let mut spans: Vec<(f64, f64, V3)> = Vec::new();
@@ -835,11 +1010,16 @@ fn spiral_band_tight(h: &mut dyn Host, name: &str, part: &Plan, pts: &[V3], fr: 
     for piece in &part.pieces {
         let len = piece.length();
         let parts = match piece {
-            crate::route::Piece::Arc { radius, .. } => ((len / radius).to_degrees() / 15.0).ceil().max(1.0) as usize,
+            crate::route::Piece::Arc { radius, .. } => {
+                ((len / radius).to_degrees() / 15.0).ceil().max(1.0) as usize
+            }
             _ => (len / (3.0 * pitch)).ceil().max(1.0) as usize,
         };
         for k in 0..parts {
-            let (a, b) = (s + len * k as f64 / parts as f64, s + len * (k + 1) as f64 / parts as f64);
+            let (a, b) = (
+                s + len * k as f64 / parts as f64,
+                s + len * (k + 1) as f64 / parts as f64,
+            );
             let way = piece.at((k as f64 + 0.5) / parts as f64).1;
             spans.push((a, b, way));
         }
@@ -858,7 +1038,9 @@ fn spiral_band_tight(h: &mut dyn Host, name: &str, part: &Plan, pts: &[V3], fr: 
         // Its middle line on the outline, its points evenly spaced along it (a spline over
         // points bunched where it turns tightly has cusps).
         let n = (((b - a) / pitch * 240.0).ceil() as usize).max(24);
-        let raw: Vec<V3> = (0..=n).map(|j| at(a + (b - a) * j as f64 / n as f64)).collect();
+        let raw: Vec<V3> = (0..=n)
+            .map(|j| at(a + (b - a) * j as f64 / n as f64))
+            .collect();
         let mut m = resample(&raw, 0.8);
         let nm = m.len();
         if nm > 3 && dist(m[nm - 1], m[nm - 2]) < 0.3 {
@@ -868,10 +1050,16 @@ fn spiral_band_tight(h: &mut dyn Host, name: &str, part: &Plan, pts: &[V3], fr: 
             continue;
         }
         if m.len() >= 480 {
-            return Err(Error::invalid("cables", "a straight too long to wrap in one piece"));
+            return Err(Error::invalid(
+                "cables",
+                "a straight too long to wrap in one piece",
+            ));
         }
         k += 1;
-        let made = h.run("sketch.create", &json!({"plane": "XY", "name": format!("{name} {k} route")}))?;
+        let made = h.run(
+            "sketch.create",
+            &json!({"plane": "XY", "name": format!("{name} {k} route")}),
+        )?;
         let sk = get_u64(&made, "sketch", "sketch.create")?;
         h.run("sketch.options", &json!({"sketch": sk, "sketch_3d": true}))?;
         let r = h.run("sketch.spline3d.control_point", &json!({"points": m}))?;
@@ -889,7 +1077,10 @@ fn spiral_band_tight(h: &mut dyn Host, name: &str, part: &Plan, pts: &[V3], fr: 
         let x = cross(along, t0);
         let pk = h.run("sketch.create", &json!({"plane": {"origin": m[0], "x_dir": x, "y_dir": along}, "name": format!("{name} {k} profile")}))?;
         let profile = get_u64(&pk, "sketch", "sketch.create")?;
-        h.run("sketch.rectangle.center", &json!({"center": [0.0, 0.0], "corner": [thick / 2.0, width / 2.0]}))?;
+        h.run(
+            "sketch.rectangle.center",
+            &json!({"center": [0.0, 0.0], "corner": [thick / 2.0, width / 2.0]}),
+        )?;
         h.run("sketch.finish", &json!({}))?;
         let body = format!("{name} {k}");
         let r = h.run(
@@ -910,13 +1101,21 @@ pub fn tie_outline(centers: &[[f64; 2]], r: f64) -> Vec<([f64; 2], f64)> {
     let mut p: Vec<[f64; 2]> = centers.to_vec();
     p.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
     p.dedup_by(|a, b| (a[0] - b[0]).hypot(a[1] - b[1]) < 0.05);
-    let crossz = |o: [f64; 2], a: [f64; 2], b: [f64; 2]| (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    let crossz = |o: [f64; 2], a: [f64; 2], b: [f64; 2]| {
+        (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    };
     let mut hull: Vec<[f64; 2]> = Vec::new();
     for pass in 0..2 {
         let start = hull.len();
-        let it: Vec<[f64; 2]> = if pass == 0 { p.clone() } else { p.iter().rev().copied().collect() };
+        let it: Vec<[f64; 2]> = if pass == 0 {
+            p.clone()
+        } else {
+            p.iter().rev().copied().collect()
+        };
         for q in it {
-            while hull.len() >= start + 2 && crossz(hull[hull.len() - 2], hull[hull.len() - 1], q) <= 1e-9 {
+            while hull.len() >= start + 2
+                && crossz(hull[hull.len() - 2], hull[hull.len() - 1], q) <= 1e-9
+            {
                 hull.pop();
             }
             hull.push(q);
@@ -932,7 +1131,13 @@ pub fn tie_outline(centers: &[[f64; 2]], r: f64) -> Vec<([f64; 2], f64)> {
 /// A cable tie at `at` on a run going `t`, round the wires there (`near`: each wire's middle and
 /// radius): a flat strap pulled tight round them, a head on top with the strap's cut tail out
 /// of it. The features and bodies.
-fn cable_tie(h: &mut dyn Host, name: &str, at: V3, t: V3, near: &[(V3, f64)]) -> Result<(Vec<u64>, Vec<String>)> {
+fn cable_tie(
+    h: &mut dyn Host,
+    name: &str,
+    at: V3,
+    t: V3,
+    near: &[(V3, f64)],
+) -> Result<(Vec<u64>, Vec<String>)> {
     const WIDTH: f64 = 2.5;
     const THICK: f64 = 1.1;
     let f = crate::cable::square_frame(at, t);
@@ -944,7 +1149,13 @@ fn cable_tie(h: &mut dyn Host, name: &str, at: V3, t: V3, near: &[(V3, f64)]) ->
         None => (f.x, f.y),
     };
     let r_wire = near.iter().map(|(_, r)| *r).fold(0.0, f64::max);
-    let c2: Vec<[f64; 2]> = near.iter().map(|(c, _)| { let d = sub(*c, at); [dot(d, ex), dot(d, ey)] }).collect();
+    let c2: Vec<[f64; 2]> = near
+        .iter()
+        .map(|(c, _)| {
+            let d = sub(*c, at);
+            [dot(d, ex), dot(d, ey)]
+        })
+        .collect();
     let out = r_wire + 0.05 + THICK / 2.0;
     let to3 = |q: [f64; 2]| add(at, add(scale(ex, q[0]), scale(ey, q[1])));
     // The strap: round the hull (an arc `out` round each wire at its corners, straight between),
@@ -953,7 +1164,11 @@ fn cable_tie(h: &mut dyn Host, name: &str, at: V3, t: V3, near: &[(V3, f64)]) ->
     let mut loop2 = hull_loop(&c2, out);
     // Start at the top (under the head), going round; stop short of it again by the head's slot.
     let max_y = c2.iter().map(|q| q[1]).fold(f64::NEG_INFINITY, f64::max);
-    let tops: Vec<f64> = c2.iter().filter(|q| q[1] > max_y - 0.3).map(|q| q[0]).collect();
+    let tops: Vec<f64> = c2
+        .iter()
+        .filter(|q| q[1] > max_y - 0.3)
+        .map(|q| q[0])
+        .collect();
     let head_x = tops.iter().sum::<f64>() / tops.len().max(1) as f64;
     let under_head = [head_x, max_y + out];
     let top_i = (0..loop2.len())
@@ -978,9 +1193,15 @@ fn cable_tie(h: &mut dyn Host, name: &str, at: V3, t: V3, near: &[(V3, f64)]) ->
         }
         cut.push(w[1]);
     }
-    let made = h.run("sketch.create", &json!({"plane": "XY", "name": format!("{name} route")}))?;
+    let made = h.run(
+        "sketch.create",
+        &json!({"plane": "XY", "name": format!("{name} route")}),
+    )?;
     let route_sketch = get_u64(&made, "sketch", "sketch.create")?;
-    h.run("sketch.options", &json!({"sketch": route_sketch, "sketch_3d": true}))?;
+    h.run(
+        "sketch.options",
+        &json!({"sketch": route_sketch, "sketch_3d": true}),
+    )?;
     let mut picks = Vec::new();
     for c in chunk_controls(&cut) {
         let made = h.run("sketch.spline3d.control_point", &json!({"points": c}))?;
@@ -991,7 +1212,10 @@ fn cable_tie(h: &mut dyn Host, name: &str, at: V3, t: V3, near: &[(V3, f64)]) ->
             .and_then(Value::as_str)
             .map(String::from)
             .ok_or_else(|| Error::reply("sketch.spline3d.control_point", "no curve id"))?;
-        picks.push(PathPick::Curve(CurveRef { sketch: route_sketch, curve: id }));
+        picks.push(PathPick::Curve(CurveRef {
+            sketch: route_sketch,
+            curve: id,
+        }));
     }
     h.run("sketch.finish", &json!({}))?;
     if picks.is_empty() || cut.len() < 3 {
@@ -1002,7 +1226,10 @@ fn cable_tie(h: &mut dyn Host, name: &str, at: V3, t: V3, near: &[(V3, f64)]) ->
     let outward = unit(cross(d0, t)).unwrap_or(ey);
     let sk = h.run("sketch.create", &json!({"plane": {"origin": s0, "x_dir": outward, "y_dir": t}, "name": format!("{name} profile")}))?;
     let profile = get_u64(&sk, "sketch", "sketch.create")?;
-    h.run("sketch.rectangle.center", &json!({"center": [0.0, 0.0], "corner": [THICK / 2.0, WIDTH / 2.0]}))?;
+    h.run(
+        "sketch.rectangle.center",
+        &json!({"center": [0.0, 0.0], "corner": [THICK / 2.0, WIDTH / 2.0]}),
+    )?;
     h.run("sketch.finish", &json!({}))?;
     hide_sketches(h, &[route_sketch, profile])?;
     let path = Path::resolve(h, &picks, false)?;
@@ -1011,7 +1238,11 @@ fn cable_tie(h: &mut dyn Host, name: &str, at: V3, t: V3, near: &[(V3, f64)]) ->
         a.extend(p.clone());
     }
     let r = h.run("solid.sweep", &args)?;
-    let mut features = vec![route_sketch, profile, get_u64(&r, "feature", "solid.sweep")?];
+    let mut features = vec![
+        route_sketch,
+        profile,
+        get_u64(&r, "feature", "solid.sweep")?,
+    ];
     let mut bodies = strings(&r, "created_bodies");
     // The head: on top, a block rounded across, the strap's tail out of it to one side.
     let top_y = max_y + out + THICK / 2.0;
@@ -1020,7 +1251,10 @@ fn cable_tie(h: &mut dyn Host, name: &str, at: V3, t: V3, near: &[(V3, f64)]) ->
     let base = to3([top_x, top_y - 0.2]);
     let hs = h.run("sketch.create", &json!({"plane": {"origin": add(base, scale(t, -hl / 2.0)), "x_dir": ex, "y_dir": ey}, "name": format!("{name} head profile")}))?;
     let head_sketch = get_u64(&hs, "sketch", "sketch.create")?;
-    h.run("sketch.slot.center_to_center", &json!({"p0": [-(hw - hh / 2.0), hh / 2.0], "p1": [hw - hh / 2.0, hh / 2.0], "width": hh}))?;
+    h.run(
+        "sketch.slot.center_to_center",
+        &json!({"p0": [-(hw - hh / 2.0), hh / 2.0], "p1": [hw - hh / 2.0, hh / 2.0], "width": hh}),
+    )?;
     h.run("sketch.finish", &json!({}))?;
     hide_sketches(h, &[head_sketch])?;
     let head_name = format!("{name} head");
@@ -1031,7 +1265,10 @@ fn cable_tie(h: &mut dyn Host, name: &str, at: V3, t: V3, near: &[(V3, f64)]) ->
     let tail_name = format!("{name} tail");
     let ts = h.run("sketch.create", &json!({"plane": {"origin": add(to3([top_x + hw - 0.2, top_y + hh / 2.0]), scale(t, 0.0)), "x_dir": ey, "y_dir": t}, "name": format!("{name} tail profile")}))?;
     let tail_sketch = get_u64(&ts, "sketch", "sketch.create")?;
-    h.run("sketch.rectangle.center", &json!({"center": [0.0, 0.0], "corner": [THICK / 2.0, WIDTH / 2.0]}))?;
+    h.run(
+        "sketch.rectangle.center",
+        &json!({"center": [0.0, 0.0], "corner": [THICK / 2.0, WIDTH / 2.0]}),
+    )?;
     h.run("sketch.finish", &json!({}))?;
     hide_sketches(h, &[tail_sketch])?;
     let r = h.run("solid.extrude", &json!({"sketch": tail_sketch, "profiles": [{"point": [0.0, 0.0]}], "exact_regions": true, "distance": 2.5, "operation": "new", "name": tail_name, "body_name": tail_name}))?;
@@ -1044,7 +1281,13 @@ fn cable_tie(h: &mut dyn Host, name: &str, at: V3, t: V3, near: &[(V3, f64)]) ->
 /// them as they were no longer fits). Its features, by name: "<Style> over <cables>...". The
 /// dresses taken down, by name.
 pub fn remove_dress_over(h: &mut dyn Host, tags: &[String]) -> Result<Vec<String>> {
-    let styles = [Style::Jacket, Style::Thread, Style::Tape, Style::Ties, Style::Sleeve];
+    let styles = [
+        Style::Jacket,
+        Style::Thread,
+        Style::Tape,
+        Style::Ties,
+        Style::Sleeve,
+    ];
     // Whether `list` (after "over ") names `tag` (not "Cable 1" in "Cable 12").
     let names_tag = |list: &str, tag: &str| {
         list.match_indices(tag).any(|(i, _)| {
@@ -1057,7 +1300,9 @@ pub fn remove_dress_over(h: &mut dyn Host, tags: &[String]) -> Result<Vec<String
     let mut dresses: Vec<String> = Vec::new();
     for (id, name) in crate::cable::timeline(h)? {
         for st in styles {
-            let Some(rest) = name.strip_prefix(&format!("{} over ", st.title())) else { continue };
+            let Some(rest) = name.strip_prefix(&format!("{} over ", st.title())) else {
+                continue;
+            };
             if tags.iter().any(|t| names_tag(rest, t)) {
                 ids.push(id);
                 // (The dress's own name: its list of cables, without its pieces' suffixes.)
@@ -1065,7 +1310,9 @@ pub fn remove_dress_over(h: &mut dyn Host, tags: &[String]) -> Result<Vec<String
                 for part in rest.split(", ") {
                     let mut w = part.split(' ');
                     match (w.next(), w.next()) {
-                        (Some("Cable"), Some(n)) if n.chars().all(|c| c.is_ascii_digit()) => list.push(format!("Cable {n}")),
+                        (Some("Cable"), Some(n)) if n.chars().all(|c| c.is_ascii_digit()) => {
+                            list.push(format!("Cable {n}"))
+                        }
                         _ => break,
                     }
                 }
@@ -1083,17 +1330,68 @@ pub fn remove_dress_over(h: &mut dyn Host, tags: &[String]) -> Result<Vec<String
 }
 
 /// The Dress entry: pick the wires, a style, a color and (tape, ties) a spacing.
+/// The runs cut where they go into a wire duct: the pieces out of the ducts (each long enough
+/// to dress).
+fn outside_ducts(runs: Vec<Run>, ducts: &[(V3, V3)]) -> Vec<Run> {
+    if ducts.is_empty() {
+        return runs;
+    }
+    let in_duct = |p: V3| {
+        ducts
+            .iter()
+            .any(|(l, h)| (0..3).all(|k| p[k] > l[k] - 2.0 && p[k] < h[k] + 2.0))
+    };
+    let mut out = Vec::new();
+    for r in runs {
+        let mut piece: Vec<V3> = Vec::new();
+        for p in r
+            .center
+            .iter()
+            .copied()
+            .chain(std::iter::once([f64::NAN; 3]))
+        {
+            if p[0].is_finite() && !in_duct(p) {
+                piece.push(p);
+                continue;
+            }
+            if poly_len(&piece) >= MIN_RUN {
+                out.push(Run {
+                    center: std::mem::take(&mut piece),
+                    radius: r.radius,
+                    members: r.members.clone(),
+                });
+            }
+            piece.clear();
+        }
+    }
+    out
+}
+
 pub fn dress(h: &mut dyn Host, p: &Value) -> Result<Value> {
     let tags = crate::entries::picked_tags(h, p, "dress")?;
     let style_id = p.get("style").and_then(Value::as_str).unwrap_or("ties");
-    let style = Style::parse(style_id).ok_or_else(|| Error::invalid("style", format!("unknown style `{style_id}`")))?;
-    let hex = match p.get("color").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty() && *s != "default") {
+    let style = Style::parse(style_id)
+        .ok_or_else(|| Error::invalid("style", format!("unknown style `{style_id}`")))?;
+    let hex = match p
+        .get("color")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "default")
+    {
         None => style.color().to_string(),
-        Some(c) => crate::catalog::parse_color(c).ok_or_else(|| Error::invalid("color", format!("`{c}` is not a color")))?,
+        Some(c) => crate::catalog::parse_color(c)
+            .ok_or_else(|| Error::invalid("color", format!("`{c}` is not a color")))?,
     };
-    let spacing = p.get("spacing").and_then(Value::as_f64).unwrap_or(50.0).max(10.0);
+    let spacing = p
+        .get("spacing")
+        .and_then(Value::as_f64)
+        .unwrap_or(50.0)
+        .max(10.0);
     let doc = Document::load(h)?;
-    let recs: Vec<CableRecord> = tags.iter().filter_map(|t| doc.cables.iter().find(|c| &c.tag == t).cloned()).collect();
+    let recs: Vec<CableRecord> = tags
+        .iter()
+        .filter_map(|t| doc.cables.iter().find(|c| &c.tag == t).cloned())
+        .collect();
     let mut polys = Vec::new();
     let mut radii = Vec::new();
     for rec in &recs {
@@ -1101,6 +1399,22 @@ pub fn dress(h: &mut dyn Host, p: &Value) -> Result<Value> {
         radii.push(rec.outside / 2.0);
     }
     let runs = shared_runs(&polys, &radii, style == Style::Jacket);
+    // Not in a wire duct: there the wires lie loose, the duct holding them (and a tie or a wrap
+    // round them would go through its fingers). Only the stretches out in the open.
+    let near: Vec<V3> = polys
+        .iter()
+        .flat_map(|p| [p.first().copied(), p.last().copied()])
+        .flatten()
+        .collect();
+    let ducts: Vec<(V3, V3)> = crate::cable::part_probe(h, "", &near)?.channels().to_vec();
+    let ducted = !runs.is_empty();
+    let runs = outside_ducts(runs, &ducts);
+    if ducted && runs.is_empty() {
+        return Err(Error::invalid(
+            "cables",
+            "they run together only in wire ducts, where wires lie loose (the duct holds them): nothing out in the open to dress",
+        ));
+    }
     // (What runs together where, for the reply: the wires and how far.)
     let together = |runs: &[Run]| -> Vec<Value> {
         runs.iter()
@@ -1114,18 +1428,44 @@ pub fn dress(h: &mut dyn Host, p: &Value) -> Result<Value> {
             if style == Style::Jacket && !some.is_empty() {
                 format!(
                     "they don't all run together anywhere (a jacket goes over the run they all share): {}",
-                    together(&some).iter().map(|r| format!("{} together for {} mm", r["wires"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")).unwrap_or_default(), r["length_mm"])).collect::<Vec<_>>().join("; ")
+                    together(&some)
+                        .iter()
+                        .map(|r| format!(
+                            "{} together for {} mm",
+                            r["wires"]
+                                .as_array()
+                                .map(|a| a
+                                    .iter()
+                                    .filter_map(Value::as_str)
+                                    .collect::<Vec<_>>()
+                                    .join(", "))
+                                .unwrap_or_default(),
+                            r["length_mm"]
+                        ))
+                        .collect::<Vec<_>>()
+                        .join("; ")
                 )
             } else {
                 // (How near each two come, against how near touching is.)
                 let mut near = Vec::new();
                 for i in 0..polys.len() {
                     for j in i + 1..polys.len() {
-                        let d = polys[i].iter().map(|p| nearest_on(&polys[j], *p).1).fold(f64::INFINITY, f64::min);
-                        near.push(format!("{} and {} come {d:.1} mm apart (touching: {:.1})", tags[i], tags[j], radii[i] + radii[j] + touch(radii[i], radii[j])));
+                        let d = polys[i]
+                            .iter()
+                            .map(|p| nearest_on(&polys[j], *p).1)
+                            .fold(f64::INFINITY, f64::min);
+                        near.push(format!(
+                            "{} and {} come {d:.1} mm apart (touching: {:.1})",
+                            tags[i],
+                            tags[j],
+                            radii[i] + radii[j] + touch(radii[i], radii[j])
+                        ));
                     }
                 }
-                format!("no two of them run together anywhere (Bunch lays them side by side; where it couldn't, they stay apart): {}", near.join("; "))
+                format!(
+                    "no two of them run together anywhere (Bunch lays them side by side; where it couldn't, they stay apart): {}",
+                    near.join("; ")
+                )
             },
         ));
     }
@@ -1137,7 +1477,12 @@ pub fn dress(h: &mut dyn Host, p: &Value) -> Result<Value> {
     let mut k = 0;
     let mut debug: Vec<Value> = Vec::new();
     for run in &runs {
-        let who = run.members.iter().map(|m| tags[*m].clone()).collect::<Vec<_>>().join(", ");
+        let who = run
+            .members
+            .iter()
+            .map(|m| tags[*m].clone())
+            .collect::<Vec<_>>()
+            .join(", ");
         let len = poly_len(&run.center);
         match style {
             Style::Jacket => {
@@ -1146,7 +1491,9 @@ pub fn dress(h: &mut dyn Host, p: &Value) -> Result<Value> {
                 // Its bends no tighter than it can be swept round.
                 // (Its corners rounded at least that wide where there's room: a jacket over wires
                 // that turn tightly together turns a little wider than they do.)
-                let Some((pts, rs)) = run_corners(&run.center, 1.5 * r_out) else { continue };
+                let Some((pts, rs)) = run_corners(&run.center, 1.5 * r_out) else {
+                    continue;
+                };
                 let rs: Vec<f64> = rs.iter().map(|r| r.max(1.3 * r_out)).collect();
                 let plan = fillet_radii(&pts, &rs);
                 if plan.pieces.is_empty() {
@@ -1171,9 +1518,19 @@ pub fn dress(h: &mut dyn Host, p: &Value) -> Result<Value> {
                     }
                     let min_radius = chain
                         .iter()
-                        .filter_map(|p| if let crate::route::Piece::Arc { radius, .. } = p { Some(*radius) } else { None })
+                        .filter_map(|p| {
+                            if let crate::route::Piece::Arc { radius, .. } = p {
+                                Some(*radius)
+                            } else {
+                                None
+                            }
+                        })
                         .fold(f64::INFINITY, f64::min);
-                    let part = Plan { pieces: chain, min_radius, length };
+                    let part = Plan {
+                        pieces: chain,
+                        min_radius,
+                        length,
+                    };
                     k += 1;
                     made += 1;
                     let (f, b) = tube(h, &format!("{name} {k}"), &part, r_in, r_out)?;
@@ -1192,13 +1549,24 @@ pub fn dress(h: &mut dyn Host, p: &Value) -> Result<Value> {
             }
             Style::Tape | Style::Ties => {
                 // Tape: 1/2 in wide, 0.2 mm thick. A tie: 2.5 mm wide, 1.2 mm thick, a head.
-                let (width, thick) = if style == Style::Tape { (12.7, 0.2) } else { (2.5, 1.2) };
+                let (width, thick) = if style == Style::Tape {
+                    (12.7, 0.2)
+                } else {
+                    (2.5, 1.2)
+                };
                 let places = band_places(&run.center, width, spacing);
                 if places.is_empty() {
-                    notes.push(format!("no {} on {who}: they run together only {len:.0} mm", style.id()));
+                    notes.push(format!(
+                        "no {} on {who}: they run together only {len:.0} mm",
+                        style.id()
+                    ));
                 }
                 for s in places {
-                    let Some((a, b)) = straight(&run_part(&run.center, s - width / 2.0, s + width / 2.0)) else { continue };
+                    let Some((a, b)) =
+                        straight(&run_part(&run.center, s - width / 2.0, s + width / 2.0))
+                    else {
+                        continue;
+                    };
                     // Round every wire there: their own middle and the furthest out, at each edge
                     // of the band (the wider of the two).
                     let (ca, ra) = wrap_at(&polys, &radii, &run.members, a);
@@ -1210,10 +1578,17 @@ pub fn dress(h: &mut dyn Host, p: &Value) -> Result<Value> {
                         // A strap pulled tight round the wires where it sits, a head on top.
                         let Some(t) = unit(sub(b, a)) else { continue };
                         let at = lerp(a, b, 0.5);
-                        let near: Vec<(V3, f64)> = run.members.iter().map(|m| (nearest_on(&polys[*m], at).0, radii[*m])).collect();
+                        let near: Vec<(V3, f64)> = run
+                            .members
+                            .iter()
+                            .map(|m| (nearest_on(&polys[*m], at).0, radii[*m]))
+                            .collect();
                         // (Only where they lie together: each touching another.)
                         let apart = near.iter().enumerate().any(|(i, (qi, ri))| {
-                            !near.iter().enumerate().any(|(j, (qj, rj))| j != i && dist(*qi, *qj) < ri + rj + 1.5)
+                            !near
+                                .iter()
+                                .enumerate()
+                                .any(|(j, (qj, rj))| j != i && dist(*qi, *qj) < ri + rj + 1.5)
                         });
                         if apart {
                             continue;
@@ -1244,22 +1619,41 @@ pub fn dress(h: &mut dyn Host, p: &Value) -> Result<Value> {
                 // Twine 0.6 mm laced with a lock stitch every so often; spiral wrap a flat band
                 // 0.5 mm thick, 5 mm wide, 8 mm a turn. Each one piece along the run, broken only
                 // at a bend too tight for it to go round (it would fold through itself inside it).
-                let (d, pitch) = if style == Style::Thread { (0.6, 8.0) } else { (0.5, 8.0) };
+                let (d, pitch) = if style == Style::Thread {
+                    (0.6, 8.0)
+                } else {
+                    (0.5, 8.0)
+                };
                 if len < 2.0 * pitch {
                     continue;
                 }
                 // How far out the wires usually reach (not where they fan out at its ends): its
                 // corners rounded at least that wide, so it goes round them (a little inside the
                 // wires' own bend there, as a wrap pressed round a bend is).
-                let mut reaches: Vec<f64> = run.center.iter().step_by(2).map(|p| wrap_at(&polys, &radii, &run.members, *p).1).collect();
+                let mut reaches: Vec<f64> = run
+                    .center
+                    .iter()
+                    .step_by(2)
+                    .map(|p| wrap_at(&polys, &radii, &run.members, *p).1)
+                    .collect();
                 reaches.sort_by(f64::total_cmp);
-                let typical = reaches.get(reaches.len() * 85 / 100).copied().unwrap_or(run.radius);
-                let Some(plan) = run_plan(&run.center, (1.1 * (typical + d + 0.1)).max(2.0 * (run.radius + d) + 1.0)) else { continue };
+                let typical = reaches
+                    .get(reaches.len() * 85 / 100)
+                    .copied()
+                    .unwrap_or(run.radius);
+                let Some(plan) = run_plan(
+                    &run.center,
+                    (1.1 * (typical + d + 0.1)).max(2.0 * (run.radius + d) + 1.0),
+                ) else {
+                    continue;
+                };
                 let ds = 0.5;
                 // How far out the wires reach along each piece.
                 let reach = |piece: &crate::route::Piece| -> f64 {
                     (0..=8)
-                        .map(|j| wrap_at(&polys, &radii, &run.members, piece.at(j as f64 / 8.0).0).1)
+                        .map(|j| {
+                            wrap_at(&polys, &radii, &run.members, piece.at(j as f64 / 8.0).0).1
+                        })
                         .fold(run.radius * 0.5, f64::max)
                 };
                 let mut chains: Vec<Vec<crate::route::Piece>> = vec![Vec::new()];
@@ -1283,14 +1677,28 @@ pub fn dress(h: &mut dyn Host, p: &Value) -> Result<Value> {
                     }
                     let min_radius = chain
                         .iter()
-                        .filter_map(|p| if let crate::route::Piece::Arc { radius, .. } = p { Some(*radius) } else { None })
+                        .filter_map(|p| {
+                            if let crate::route::Piece::Arc { radius, .. } = p {
+                                Some(*radius)
+                            } else {
+                                None
+                            }
+                        })
                         .fold(f64::INFINITY, f64::min);
-                    let part = Plan { pieces: chain, min_radius, length };
+                    let part = Plan {
+                        pieces: chain,
+                        min_radius,
+                        length,
+                    };
                     let pts = resample(&plan_points(&part, ds), ds);
                     if pts.len() < 4 {
                         continue;
                     }
-                    let around = part.pieces.iter().map(reach).fold(run.radius * 0.5, f64::max);
+                    let around = part
+                        .pieces
+                        .iter()
+                        .map(reach)
+                        .fold(run.radius * 0.5, f64::max);
                     k += 1;
                     let fr = frames(&pts);
                     {
@@ -1299,13 +1707,19 @@ pub fn dress(h: &mut dyn Host, p: &Value) -> Result<Value> {
                         let table: Vec<Vec<f64>> = (0..pts.len())
                             .step_by(every)
                             .map(|k| {
-                                let near: Vec<(V3, f64)> = run.members.iter().map(|m| (nearest_on(&polys[*m], pts[k]).0, radii[*m])).collect();
+                                let near: Vec<(V3, f64)> = run
+                                    .members
+                                    .iter()
+                                    .map(|m| (nearest_on(&polys[*m], pts[k]).0, radii[*m]))
+                                    .collect();
                                 outline_radii(pts[k], fr[k].0, fr[k].1, &near)
                             })
                             .collect();
                         let outline = |s: f64, th: f64| -> f64 {
-                            let k = ((s / (ds * every as f64)).round() as usize).min(table.len() - 1);
-                            let a = th.rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU * 72.0;
+                            let k =
+                                ((s / (ds * every as f64)).round() as usize).min(table.len() - 1);
+                            let a =
+                                th.rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU * 72.0;
                             let (j, f) = (a.floor() as usize % 72, a.fract());
                             table[k][j] * (1.0 - f) + table[k][(j + 1) % 72] * f
                         };
@@ -1316,9 +1730,12 @@ pub fn dress(h: &mut dyn Host, p: &Value) -> Result<Value> {
                             let k0 = (x.floor() as usize).min(table.len() - 1);
                             let k1 = (k0 + 1).min(table.len() - 1);
                             let fk = (x - k0 as f64).clamp(0.0, 1.0);
-                            let a = th.rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU * 72.0;
+                            let a =
+                                th.rem_euclid(std::f64::consts::TAU) / std::f64::consts::TAU * 72.0;
                             let (j, f) = (a.floor() as usize % 72, a.fract());
-                            let at = |k: usize, j: usize| table[k][j % 72] * (1.0 - f) + table[k][(j + 1) % 72] * f;
+                            let at = |k: usize, j: usize| {
+                                table[k][j % 72] * (1.0 - f) + table[k][(j + 1) % 72] * f
+                            };
                             let here = |j: usize| at(k0, j) * (1.0 - fk) + at(k1, j) * fk;
                             // (And rounded off a little round it, never inside the wires: a band
                             // turns smoothly at the outer wires instead of sharply.)
@@ -1326,13 +1743,29 @@ pub fn dress(h: &mut dyn Host, p: &Value) -> Result<Value> {
                             avg.max(here(j + 72))
                         };
                         if p.get("debug_paths").and_then(Value::as_bool) == Some(true) {
-                            let cord = lacing_points(&pts, &fr, ds, &outline, around + d / 2.0 + 0.05, d, (spacing / 2.0).clamp(12.0, 40.0));
+                            let cord = lacing_points(
+                                &pts,
+                                &fr,
+                                ds,
+                                &outline,
+                                around + d / 2.0 + 0.05,
+                                d,
+                                (spacing / 2.0).clamp(12.0, 40.0),
+                            );
                             debug.push(json!({"run": k, "around": around, "center": pts, "cord": cord, "band": (0..=400).map(|k| { let s = k as f64 * 0.25; let phi = std::f64::consts::TAU * s / pitch; let top = top_angle(unit(sub(pts[1], pts[0])).unwrap_or([1.0, 0.0, 0.0]), fr[0]); round_run(&pts, &fr, ds, top, s, phi, outline(s, top + phi) + d / 2.0 + 0.05) }).collect::<Vec<_>>()}));
                             continue;
                         }
                         if style == Style::Thread {
                             let stitch = (spacing / 2.0).clamp(12.0, 40.0);
-                            let cord = lacing_points(&pts, &fr, ds, &outline, around + d / 2.0 + 0.05, d, stitch);
+                            let cord = lacing_points(
+                                &pts,
+                                &fr,
+                                ds,
+                                &outline,
+                                around + d / 2.0 + 0.05,
+                                d,
+                                stitch,
+                            );
                             let controls = chunk_controls(&cord);
                             if controls.is_empty() {
                                 continue;
@@ -1341,7 +1774,18 @@ pub fn dress(h: &mut dyn Host, p: &Value) -> Result<Value> {
                             features.extend(f);
                             bodies.extend(b);
                         } else {
-                            let (f, b) = spiral_band_tight(h, &format!("{name} {k}"), &part, &pts, &fr, ds, &smooth, d, 5.0, pitch)?;
+                            let (f, b) = spiral_band_tight(
+                                h,
+                                &format!("{name} {k}"),
+                                &part,
+                                &pts,
+                                &fr,
+                                ds,
+                                &smooth,
+                                d,
+                                5.0,
+                                pitch,
+                            )?;
                             features.extend(f);
                             bodies.extend(b);
                         }
@@ -1358,14 +1802,29 @@ pub fn dress(h: &mut dyn Host, p: &Value) -> Result<Value> {
         place.leave(h)?;
         return Err(Error::invalid(
             "cables",
-            format!("nothing to dress: {}", if notes.is_empty() { "they don't run together far enough".to_string() } else { notes.join("; ") }),
+            format!(
+                "nothing to dress: {}",
+                if notes.is_empty() {
+                    "they don't run together far enough".to_string()
+                } else {
+                    notes.join("; ")
+                }
+            ),
         ));
     }
-    let looks: BTreeMap<String, crate::store::Look> = bodies.iter().map(|b| (b.clone(), plastic_look(&hex))).collect();
+    let looks: BTreeMap<String, crate::store::Look> = bodies
+        .iter()
+        .map(|b| (b.clone(), plastic_look(&hex)))
+        .collect();
     assign_looks(h, &looks)?;
-    h.run("timeline.group", &json!({"name": name, "features": features}))?;
+    h.run(
+        "timeline.group",
+        &json!({"name": name, "features": features}),
+    )?;
     place.leave(h)?;
-    Ok(json!({"dressed": tags, "style": style.id(), "runs": together(&runs), "bodies": bodies, "notes": notes}))
+    Ok(
+        json!({"dressed": tags, "style": style.id(), "runs": together(&runs), "bodies": bodies, "notes": notes}),
+    )
 }
 
 #[cfg(test)]
@@ -1384,15 +1843,30 @@ mod tests {
         let w1 = line([0.0, 0.0, 0.0], [100.0, 0.0, 0.0]);
         let w2 = line([0.0, 2.1, 0.0], [100.0, 2.1, 0.0]);
         let mut w3 = line([0.0, 4.2, 0.0], [60.0, 4.2, 0.0]);
-        w3.extend(line([60.0, 4.2, 0.0], [60.0, 60.0, 0.0]).into_iter().skip(1));
+        w3.extend(
+            line([60.0, 4.2, 0.0], [60.0, 60.0, 0.0])
+                .into_iter()
+                .skip(1),
+        );
         let runs = shared_runs(&[w1.clone(), w2.clone(), w3.clone()], &[r, r, r], false);
         // Three together to about x 60, then two.
-        assert!(runs.iter().any(|x| x.members == vec![0, 1, 2] && poly_len(&x.center) > 50.0), "{runs:?}");
-        assert!(runs.iter().any(|x| x.members == vec![0, 1] && poly_len(&x.center) > 30.0), "{runs:?}");
+        assert!(
+            runs.iter()
+                .any(|x| x.members == vec![0, 1, 2] && poly_len(&x.center) > 50.0),
+            "{runs:?}"
+        );
+        assert!(
+            runs.iter()
+                .any(|x| x.members == vec![0, 1] && poly_len(&x.center) > 30.0),
+            "{runs:?}"
+        );
         // The three: its middle line on the middle wire, reaching out over the outer ones.
         let three = runs.iter().find(|x| x.members.len() == 3).unwrap();
         // (Out over them at least; a little more where the third turns away at its end.)
-        assert!((three.center[10][1] - 2.1).abs() < 0.1 && three.radius > 3.0 && three.radius < 4.0, "{three:?}");
+        assert!(
+            (three.center[10][1] - 2.1).abs() < 0.1 && three.radius > 3.0 && three.radius < 4.0,
+            "{three:?}"
+        );
         // All of them only: the one run of three.
         let all = shared_runs(&[w1, w2, w3], &[r, r, r], true);
         assert_eq!(all.len(), 1, "{all:?}");
@@ -1407,12 +1881,22 @@ mod tests {
             let a = std::f64::consts::FRAC_PI_2 * k as f64 / 30.0;
             pts.push([30.0 + 6.0 * a.sin(), 6.0 - 6.0 * a.cos(), 0.0]);
         }
-        pts.extend(line([36.0, 6.0, 0.0], [36.0, 40.0, 0.0]).into_iter().skip(1));
+        pts.extend(
+            line([36.0, 6.0, 0.0], [36.0, 40.0, 0.0])
+                .into_iter()
+                .skip(1),
+        );
         let plan = run_plan(&resample(&pts, STEP), 2.0).unwrap();
         let arcs: Vec<f64> = plan
             .pieces
             .iter()
-            .filter_map(|p| if let crate::route::Piece::Arc { radius, .. } = p { Some(*radius) } else { None })
+            .filter_map(|p| {
+                if let crate::route::Piece::Arc { radius, .. } = p {
+                    Some(*radius)
+                } else {
+                    None
+                }
+            })
             .collect();
         assert_eq!(arcs.len(), 1, "{plan:?}");
         assert!((arcs[0] - 6.0).abs() < 0.5, "{arcs:?}");
@@ -1437,7 +1921,11 @@ mod tests {
     #[test]
     fn bands_go_on_straights_about_every_spacing() {
         let mut pts = line([0.0, 0.0, 0.0], [120.0, 0.0, 0.0]);
-        pts.extend(line([120.0, 0.0, 0.0], [120.0, 100.0, 0.0]).into_iter().skip(1));
+        pts.extend(
+            line([120.0, 0.0, 0.0], [120.0, 100.0, 0.0])
+                .into_iter()
+                .skip(1),
+        );
         let s = band_places(&pts, 2.5, 50.0);
         assert!(s.len() >= 4, "{s:?}");
         for w in s.windows(2) {

@@ -32,6 +32,46 @@ how CableCauldron's router follows it. The sources are listed at the end.
 7. **Drip or service loop.** Wires come down and back up into a terminal or connector, rather
    than hanging straight into it. This leaves stress relief and slack for re-termination.
 
+## What excellent wiring looks like (photo review, December 2026)
+
+About 370 photos were reviewed. About 130 of them showed panel interiors from panel shops'
+galleries, and about 15 close-ups were studied at full size. Decent wiring and excellent wiring
+differ in these ways:
+
+1. **A duct beside every terminal row.** The duct runs parallel to the row, 20 to 40 mm from it.
+   Each wire leaves its terminal straight and drops into the duct slot in line with that
+   terminal. Outside the duct a wire never travels sideways; its only sideways move is a small S
+   bend when the slot is slightly off line. All travel along the panel happens inside ducts.
+2. **The visible part is a comb.** Between a terminal row and its duct the wires are parallel,
+   evenly spaced, equal in length and the same shape. One wire that is taut, slanted or longer
+   than the rest stands out at once.
+3. **Nothing crosses outside a duct.** No wire crosses another wire, a device or a terminal row
+   in the open. Crossings, if there are any, are hidden in the duct.
+4. **Fans are nested.** Where a group leaves one place for a row of places (a duct gap to two
+   terminal rows, or a module to a row of glands), the wires form a family of offset curves. The
+   wire on the inside of the turn goes to the nearest terminal, and no two cross.
+5. **Open-air bundles lie flat on the surface.** On doors and side walls a bundle is tied to
+   adhesive mounts every 50 to 75 mm. It runs only horizontally and vertically, with the same
+   radius at every corner. Wires leave the bundle square, one at a time, in terminal order, from
+   the side facing their terminal, so the bundle gets thinner as it goes. A door harness has a
+   service loop at the hinge.
+6. **Heavy conductors run as a set.** Large cables run straight and parallel at equal spacing,
+   and they bend together.
+7. **Power and control are kept apart.** They go in separate ducts or on separate sides of the
+   panel, and their insulation colors follow their function.
+
+These rules can each be checked on a wired panel, so a TESTER run can be scored:
+
+| Check | Excellent |
+|---|---|
+| Wires crossing outside ducts (plan view) | 0 |
+| Sideways travel outside a duct, beyond the terminal-to-slot offset | 0 |
+| Overshoot: passing the terminal along the duct, then coming back | 0 |
+| Rise above the surface a wire lies on (except into a raised terminal) | 0 |
+| Wires into one row: slot order matches terminal order, even pitch | yes |
+| Lane swaps inside a duct | 0 |
+| Bends between the duct and the terminal | 2 at most |
+
 ## How CableCauldron does it
 
 - **Ends.** A crimped end's ferrule goes into the terminal (its tube below the face, its collar
@@ -50,6 +90,15 @@ how CableCauldron's router follows it. The sources are listed at the end.
   terminal may be half the run's radius; where room is short it is the one that gives way.
   Each turn costs extra, so turns are few. Running beside other cables is
   cheaper, so new wires join existing runs.
+- **In wire ducts (pathways).** Each end takes a duct within reach of it, the pair that gives
+  the shortest route (along the ducts, and out to each end at one and a half times the cost). The route
+  runs along the ducts and risers with the fewest changes of duct, and the grid finds only the
+  way from each terminal into its duct and, where a corner is blocked, from one duct into the
+  next through their slots. In each duct the wire takes a lane in order among the wires there:
+  the one that leaves first, by a wall, lies nearest that wall, so no wire crosses another where
+  it leaves. If there's no room in that order, the duct is packed again and the wires that move
+  are laid again. A pathway route that goes the long way round, or whose way into the duct
+  wanders, is refused, and the grid's route is used instead.
 - **Bunch (dress a set of wires).**
   1. The wire that comes furthest is routed first as the trunk, on the grid, with room for the
      whole bundle. That's the one whose end is furthest from where the bunch goes. Its route
@@ -79,6 +128,17 @@ how CableCauldron's router follows it. The sources are listed at the end.
   Wiring* (Table 7-1 bend radii; Appendix A, wire dress).
 - FAA AC 43.13-1B practice as summarised by [Aero Guide: wire installation and bundle
   routing](https://www.aircraftsystemstech.com/2017/05/wiring-installation.html).
+- Photo review: galleries of [Pacific Coast Automation](https://pca-inc.com/photo-gallery/),
+  [EG Controls](https://www.egcontrols.com/projects/project-gallery/),
+  [Select Control Systems](http://www.selconsys.com/),
+  [Innovative Control](https://innovativecontrolinc.com/services/control-panels/),
+  [Acrolab](https://www.acrolab.com/custom-control-panels/),
+  [Columbus Controls](https://columbuscontrols.com/gallery/) and
+  [Cates](https://www.cates.com/industrial-control-panel-fabrication/custom-control-panels/), plus
+  Openverse. Written guides: [control-panels.org](https://control-panels.org/procedures/wiring-best-practices),
+  [Curry Controls: Wireways](https://www.currycontrols.com/controls/control-panels/panel-design/wireways/),
+  [AutomationDirect: Avoid Wiring Errors](https://library.automationdirect.com/avoid-wiring-errors/),
+  [Lanz](https://www.lanzmfg.com/blog/control-panel-wire-organization-tips/).
 - [Panel Wiring Field Guide](https://www.dynamicrep.com/panel-wiring-field-guide);
   [Cable management for panel assemblies](https://mccpanels.com/knowledge/cable-management-panels).
 - Server racks: [Cable Management: A Field Guide to Clean

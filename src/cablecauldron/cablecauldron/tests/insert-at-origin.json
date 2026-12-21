@@ -1,8 +1,0 @@
-{
-  "entry": "insert",
-  "params": {"cable_type": "c3", "awg": "18"},
-  "expect": {
-    "reply": {"result": {"cable": "Cable 1", "route_sketch": {"name": "Cable 1 route"}}},
-    "model": {"body_count": 7}
-  }
-}

@@ -26,6 +26,8 @@
             pkgs.wasm-tools
             pkgs.zip
             pkgs.python3
+            pkgs.jq
+            pkgs.curl
           ];
         };
       });

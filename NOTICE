@@ -1,0 +1,30 @@
+CableCauldron
+Copyright (c) 2026 the owner of the CableCauldron repository (https://github.com/jbae-89/CableCauldron).
+Licensed under the MIT License or the Apache License, Version 2.0, at your option
+(LICENSE-MIT, LICENSE-APACHE).
+
+Name and icon
+
+The CableCauldron name and icon are not under MIT OR Apache-2.0: they are under the
+CableCauldron Brand License (LICENSE-BRAND). They may be used, changed and contributed to as part
+of CableCauldron, and the name may be used to refer to CableCauldron; using them in anything
+else, or for a fork distributed to others, needs the maintainer's written permission. All code,
+the other interface icons, the documentation and the screenshots are under MIT OR Apache-2.0.
+
+Third-party material
+
+src/cablecauldron/cablecauldron-src/wit/plugin.wit is SolidCraft's plugin interface
+(https://github.com/tangency-labs/solidcraft), MIT OR Apache-2.0.
+
+Software dependencies are listed in src/cablecauldron/cablecauldron-src/Cargo.lock, each under
+its own license.
+
+Wire sizes and color codes (AWG, TIA-568, NEC, IEC, DIN 46228-4 ferrule colors) are facts taken
+from those published standards; CableCauldron includes none of their text.
+
+Other names
+
+CableCauldron is an independent project and is not affiliated with, sponsored by or endorsed by
+SolidCraft or any maker of cables, wire duct, terminals or panel parts. WAGO is a trademark of
+WAGO GmbH & Co. KG. Other product names are trademarks of their respective owners. They appear
+only to describe compatibility or to name the kind of part a design uses.

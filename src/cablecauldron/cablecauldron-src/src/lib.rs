@@ -24,6 +24,7 @@ pub mod mesh;
 pub mod object;
 pub mod panel;
 pub mod path;
+pub mod pathways;
 pub mod route;
 pub mod store;
 
@@ -369,18 +370,33 @@ pub fn dispatch(h: &mut dyn Host, entry: &str, params: &Value) -> host::Result<V
             }
             // (Tests: as a Bunch follower: these cables ignored, laid beside those.)
             let names = |k: &str| -> Vec<String> {
-                p.get(k).and_then(serde_json::Value::as_str).map(|a| a.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()).unwrap_or_default()
+                p.get(k)
+                    .and_then(serde_json::Value::as_str)
+                    .map(|a| {
+                        a.split(',')
+                            .map(|x| x.trim().to_string())
+                            .filter(|x| !x.is_empty())
+                            .collect()
+                    })
+                    .unwrap_or_default()
             };
             if p.get("attract").is_some() || p.get("ignore").is_some() {
                 grid::set_prefs(grid::Prefs {
                     ignore: names("ignore"),
                     attract: names("attract"),
-                    attract_cost: p.get("attract_cost").and_then(serde_json::Value::as_f64).unwrap_or(0.02),
+                    attract_cost: p
+                        .get("attract_cost")
+                        .and_then(serde_json::Value::as_f64)
+                        .unwrap_or(0.02),
                     ..grid::prefs()
                 });
             }
             entries::REPORT.with(|r| r.set(true));
-            let at: Vec<f64> = p.get("map_at").and_then(serde_json::Value::as_str).map(|a| a.split(',').filter_map(|x| x.trim().parse().ok()).collect()).unwrap_or_default();
+            let at: Vec<f64> = p
+                .get("map_at")
+                .and_then(serde_json::Value::as_str)
+                .map(|a| a.split(',').filter_map(|x| x.trim().parse().ok()).collect())
+                .unwrap_or_default();
             grid::MAP_AT.with(|m| m.set((at.len() == 3).then(|| [at[0], at[1], at[2]])));
             if let Some(t) = p.get("tune").and_then(serde_json::Value::as_str) {
                 grid::tune(t);
@@ -407,7 +423,11 @@ pub fn dispatch(h: &mut dyn Host, entry: &str, params: &Value) -> host::Result<V
     }?;
     // Nothing it made to build with is left showing: its routes' and profiles' sketches, rails,
     // and the planes its cuts follow.
-    if ["insert", "route", "bunch", "dress", "assemble", "cable", "apply", "edit", "strip"].contains(&entry) {
+    if [
+        "insert", "route", "bunch", "dress", "assemble", "cable", "apply", "edit", "strip",
+    ]
+    .contains(&entry)
+    {
         cable::hide_generated(h)?;
     }
     // The next cable starts from this one's settings.

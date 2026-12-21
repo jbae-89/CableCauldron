@@ -110,6 +110,16 @@ pub struct ExtraBody {
     /// so it's colored as that body is.
     #[serde(default)]
     pub of: Option<String>,
+    /// A broken-out conductor's run (points along it) and its radius, on one of its bodies:
+    /// other cables keep off it as they do off a cable's route.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub run: Vec<V3>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub run_r: f64,
+}
+
+fn is_zero(x: &f64) -> bool {
+    *x == 0.0
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -157,6 +167,10 @@ pub struct CableRecord {
     pub corners: Vec<V3>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub corner_r: Vec<f64>,
+    /// Laid with others by Bunch (and maybe dressed): a run later wires join, as they would a
+    /// harness, rather than run beside it on their own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bunched: bool,
 }
 
 impl CableRecord {

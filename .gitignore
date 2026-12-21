@@ -5,3 +5,27 @@
 /solidcraft-issue-box-select-3d.md
 /solidcraft-issue-empty-folder.md
 /solidcraft-issue-panel-choice.md
+/releases
+.sc-mcp*
+*.replies.jsonl
+
+# Development-only testing files: kept locally, never committed
+/TESTER*.sc
+/TESTER*.sc.bak
+/src/cablecauldron/cablecauldron/tests/
+/src/cablecauldron/cablecauldron-src/src/fake.rs
+/src/cablecauldron/tools/sc/
+/src/cablecauldron/tools/tester/
+/src/cablecauldron/tools/flows/
+/src/cablecauldron/tools/gen_cases.py
+/src/cablecauldron/tools/hostflow.py
+/src/cablecauldron/tools/hosttest.sh
+/src/cablecauldron/tools/panel_check.py
+/src/cablecauldron/tools/route_matrix.py
+/src/cablecauldron/tools/route_shots.py
+/src/cablecauldron/tools/routes-*.json
+/src/cablecauldron/tools/colors.json
+/src/cablecauldron/cablecauldron-src/examples/
+
+# Agent skills used for development (SolidCraft plugin skill)
+.claude/

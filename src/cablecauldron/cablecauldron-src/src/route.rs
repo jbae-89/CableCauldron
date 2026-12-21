@@ -135,7 +135,11 @@ pub fn self_crosses(plan: &Plan, width: f64) -> bool {
         }
         s0 += len;
     }
-    let r = if plan.min_radius.is_finite() { plan.min_radius } else { 0.0 };
+    let r = if plan.min_radius.is_finite() {
+        plan.min_radius
+    } else {
+        0.0
+    };
     let apart = std::f64::consts::PI * r + 2.0 * width;
     for i in 0..pts.len() {
         for j in i + 1..pts.len() {
@@ -749,10 +753,40 @@ mod tests {
     fn a_loop_crossing_its_own_way_in_is_found() {
         // The owner's WAGO_C -> screw route (0.32) that SolidCraft refused to cut: it loops round
         // by the screw and crosses its own way down at (61, -59, 20).
-        let pts: Vec<V3> = [[35.,81.,18.],[35.,81.,22.],[35.,78.,25.],[35.,54.,25.],[39.,50.,25.],[53.,50.,25.],[57.,50.,29.],[57.,50.,31.],[57.,47.,35.],[57.,-55.,35.],[57.,-59.,31.],[57.,-59.,24.],[61.,-59.,20.],[64.,-59.,20.],[68.,-63.,20.],[68.,-66.,20.],[64.,-70.,20.],[63.,-70.,20.],[61.,-67.,20.],[61.,-56.,20.]].to_vec();
+        let pts: Vec<V3> = [
+            [35., 81., 18.],
+            [35., 81., 22.],
+            [35., 78., 25.],
+            [35., 54., 25.],
+            [39., 50., 25.],
+            [53., 50., 25.],
+            [57., 50., 29.],
+            [57., 50., 31.],
+            [57., 47., 35.],
+            [57., -55., 35.],
+            [57., -59., 31.],
+            [57., -59., 24.],
+            [61., -59., 20.],
+            [64., -59., 20.],
+            [68., -63., 20.],
+            [68., -66., 20.],
+            [64., -70., 20.],
+            [63., -70., 20.],
+            [61., -67., 20.],
+            [61., -56., 20.],
+        ]
+        .to_vec();
         assert!(self_crosses(&fillet(&pts, 0.8), 1.97));
         // A plain hook into it (down past the screw, back in) doesn't.
-        let ok: Vec<V3> = [[61.,40.,35.],[61.,-66.,35.],[61.,-70.,31.],[61.,-70.,24.],[61.,-66.,20.],[61.,-56.,20.]].to_vec();
+        let ok: Vec<V3> = [
+            [61., 40., 35.],
+            [61., -66., 35.],
+            [61., -70., 31.],
+            [61., -70., 24.],
+            [61., -66., 20.],
+            [61., -56., 20.],
+        ]
+        .to_vec();
         assert!(!self_crosses(&fillet(&ok, 3.9), 1.97));
     }
 

@@ -94,7 +94,8 @@ cable already follows it.
 **Planes.** None, as a rule: a cable's profile and strip cuts sit on its fixed end leads, so they
 can't move. Only where something can move under them (a Route Cable path of your own, or a strip
 longer than its lead after you've dragged the route) is a plane made, one that follows the route,
-and it's hidden. The profile sketches are hidden too: only the route sketch shows. SolidCraft 0.49 can't
+and it's hidden. The profile sketches are hidden too, and so is each route sketch when it's drawn (with many wires,
+routes over every one fill the view): show a cable's route sketch in the browser to drag it. SolidCraft 0.49 can't
 color or dash 3D sketch curves, so the tangent marks are what show which joint is which.
 
 **Grouping.** Each cable is built in a component of its own named after it ("Cable 1"): its
@@ -338,7 +339,8 @@ cablecauldron/        the package (what the .zip holds)
   plugin.json         generated: tools/gen_manifest.py, which refuses any key
                       SolidCraft 0.49 doesn't accept
   icons/              generated: tools/gen_icons.py (SolidCraft's icon rules, checked)
-  tests/              cases for `solidcraft-cli plugin test`
+  tests/              cases for `solidcraft-cli plugin test` (tester-*.json: TESTER routing,
+                      on tests/fixtures/TESTER.sc)
 cablecauldron-src/           the Rust crate
   wit/plugin.wit      craft:plugin@0.2.0, from SolidCraft v0.49.1
   data/awg.json       the size table (read by the crate and the manifest generator)
@@ -346,5 +348,58 @@ cablecauldron-src/           the Rust crate
                       entries (insert wire, samples), store, fake (test host)
 ```
 
-`cargo test` in `cablecauldron-src` runs 69 unit tests, including whole Insert/Route/Breakout/Strip/Recolor/Samples runs
+`cargo test` in `cablecauldron-src` runs 108 unit tests, including whole Insert/Route/Breakout/Strip/Recolor/Samples runs
 against a fake host that simulates the commands for straight paths.
+
+### Testing on a real panel: TESTER
+
+(Development only: TESTER, these tools, the plugin test cases and the stand-in host `fake.rs`
+are kept out of the repository. Without `fake.rs`, `build.sh` builds without running the tests.)
+
+`TESTER.sc` (in the repository's root) is a generic industrial control panel made for testing:
+slotted wire ducts, two DIN rails with a breaker, surge protector, 24 V supply, relays,
+contactor, fuses and a PLC, a push-in terminal strip, screw-clamp motor terminals, a barrier
+strip, a PE bar, a duplex receptacle, an interface board with soldered pads and a screw block,
+cable glands, and a segregated mains corner with its own gland and copper bus bar. Its wiring
+points are painted by kind (72 of them). `TESTER_wired.sc` is it wired with
+`tools/tester/wires.json` (33 wires, a Bunch and a Dress). Each wiring run is kept as
+`TESTER_wired-NN.sc` (00, 01, ...) for review.
+
+Everything that drives SolidCraft runs on a headless SolidCraft MCP server
+(`solidcraft-cli mcp --headless --http`), never in an open window, through `tools/sc/mcp.sh`
+(curl and jq; `nix develop` has them). Set `SOLIDCRAFT_CLI` to the solidcraft-cli to use.
+
+```
+tools/tester/tester.ts      the panel as first built, a run_script TypeScript program with its checks
+tools/tester/build.sh OUT   build it: OUT.sc, and terminals.json (each wiring point's face pick)
+tools/tester/riser.ts       adds the vertical duct (a riser) joining the horizontal ducts, to a
+                            painted panel as it is (run_script)
+tools/tester/paint.sh SC    read the wiring points painted on the panel into terminals.json (a
+                            run_script, terminals.ts): purple ferrule clamps, blue solder pads,
+                            orange spade studs, green duct floors; the glands kept
+tools/tester/wires.json     the wiring: terminals by name (b a list: one per conductor, broken
+                            out), Insert Wire settings per wire, Bunch or Dress steps (edit it)
+tools/sc/wire.sh WIRES TERMINALS DESIGN OUT [PKG]
+                            lay every wire in order into one design, save it, check it
+tools/sc/plan.sh WIRES TERMINALS DESIGN PKG [NAME...]
+                            plan each wire alone (a CC_TEST=1 build's plan entry): about 2 s a wire
+tools/sc/check-wiring.sh    every overlap of a cable with another cable or a part
+tools/sc/together.ts        how much of a wire runs with others (a harness, or one joining it)
+tools/tester/cases.json     the routing cases for `solidcraft-cli plugin test`: tools/tester/cases.sh
+                            writes them to cablecauldron/tests/tester-*.json (with the panel as
+                            their fixture)
+```
+
+Insert Wire's reply has `routing: {planner, length_mm, rise_mm, in_ducts_mm, in_ducts}`, so a
+case can expect, say, a grid route that runs in the ducts.
+
+## License
+
+Licensed under either of the Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE)) or
+the MIT license ([LICENSE-MIT](LICENSE-MIT)), at your option. Contributions are dual licensed the
+same way unless you say otherwise.
+
+The **CableCauldron name and icon** are not under those licenses: they're under the
+[CableCauldron Brand License](LICENSE-BRAND). Use them freely as part of CableCauldron and to refer
+to it. A fork you distribute needs its own name and icon, and using them for anything else needs
+written permission. See [NOTICE](NOTICE) for third-party material and trademarks.

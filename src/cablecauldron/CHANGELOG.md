@@ -1,5 +1,201 @@
 # Changelog
 
+## 0.34.0
+
+- **Name and icon protected.** The CableCauldron name and icon are now under the CableCauldron
+  Brand License (`LICENSE-BRAND`), like SolidCraft's. The code stays MIT OR Apache-2.0. `NOTICE`
+  lists the third-party material and trademarks.
+
+Found by wiring a whole control panel (`TESTER.sc`: 59 wires, every kind of termination) and
+fixed.
+
+- **Wires are laid in wire ducts.** A slotted duct or cable tray (a long open channel, found by
+  its shape) is now where a route runs when it can: in through the slot between two fingers,
+  along the duct, and out by the slot nearest its terminal. Before, a duct's many slots made it
+  a "detailed" part taken as a solid block, so every duct was a 63 mm wall across the panel and
+  routes climbed over it or fell back to the old planner (one rose 257 mm out of the
+  enclosure).
+  - A crossing goes straight through the wall, a bend's length either side, and is moved onto
+    the slot's middle, so a rounded bend never cuts through a finger.
+  - The duct's walls and floor (thinner than the router's cubes) are seen exactly.
+- **Not under devices.** A gap only a few millimeters high (a DIN rail's channel under the
+  devices on it, under a device's overhang) is no longer a way through. Routes kept trying it
+  and used up their search there.
+- **A single wire's color.** The Color picker now colors a wire with no jacket (it was hidden,
+  and a lone wire could only be black, brown, red or blue). Green-yellow added to the colors.
+- **Picked points on boards.** A wire picked on a pad of a circuit board (a broad face) ends at
+  the pad, not at the middle of the board.
+- **Spade lugs** come in square to the terminal unless a slant has much more room (a diagonal
+  lead-in left no room to round its bends: the route fell back to the old planner).
+- **A long route to a close row of terminals** is looked for again on finer cubes before the
+  old planner takes over (coarse cubes shut the terminal in between its neighbors).
+- **Wires in the way:** when one of the wires a new wire is laid across can't be laid round it,
+  the new wire is planned again round all of them, instead of being laid through it.
+- Insert Wire's reply says how the route was laid: `routing: {planner, length_mm, rise_mm,
+  in_ducts_mm, in_ducts}` (for tests and agents).
+- **Tests:** TESTER, a generic control panel (`TESTER.sc`, built by `tools/tester/tester.ts`),
+  and `TESTER_wired.sc`, it wired. The tools that build, wire and check it run on a headless
+  SolidCraft MCP server (`tools/sc/`), and its routing cases are `plugin test` cases
+  (`cablecauldron/tests/tester-*.json`).
+  - TESTER wired (45 wires, 91 terminals): 43 routes on the grid, 9 minutes for all of them
+    (the two on the old planner: W07 and W08, below).
+    0.33.0 on the first, larger panel: 17 of 59 on the old planner, 59 minutes, and 9 wires
+    laid through others. The tester cases: `plugin test --require-cases` 21 of 21.
+  - Left: W07, a 3-core 20 AWG field cable from a gland into the bottom duct, finds a grid route
+    whose corners can't all be rounded (4.1 mm, 4.6 needed) and takes the old planner; W08, a
+    jacketed 4-core cable (12 AWG), doesn't fit a duct's slot and its terminal is too close
+    to bend it over the duct (the old planner's way); a route round the end of a plate thinner
+    than the grid's cubes (a barrier, the backplate's edge) can graze it by a few mm³; and a
+    crowded insert still lays the wires in its way again, which can take a minute or more.
+- `tests/assemble-needs-cables.json` was a case for Assemble, renamed Dress in 0.28: now
+  `dress-needs-cables.json`.
+
+Then, with the owner's painted TESTER (ferrule clamps purple, solder pads blue, spade studs orange,
+duct floors green):
+
+- **Routes are hidden as they're drawn.** With many wires, a route over every one filled the
+  view when zoomed out. Show a cable's route sketch in the browser to drag it.
+- **A ferrule picked at the bottom of a clamp's entry hole** goes in from the hole's mouth, as
+  far as its tube goes (no further than the hole is deep), its collar at the mouth. Before, it
+  was pushed on past the bottom, into the part.
+- **In the ducts:** where there are ducts, a wire runs in them for all but its way to and from
+  its terminals; out of them, away from its ends, costs two and a half times as much.
+- **Harnesses attract.** Wires that have been bunched (and dressed) are a harness: a later wire
+  going their way joins it, beside it, rather than run on its own. A harness is never laid again
+  to make way for a new wire (its ties would be left round nothing).
+- **Loose in ducts.** Bunch lays wires side by side out in the open; in a duct each goes by its
+  own slot and lies loose, the duct holding them. Dress goes only on the stretches out of the
+  ducts.
+- **Thin parts** (a circuit board, a barrier plate: thinner than the router's cubes) are taken
+  as their solid boxes: a route no longer goes under a board and up through it.
+- **DIN rails** are taken as solid: a route no longer runs in a rail's channel.
+- **Settling a route onto the surface below** no longer moves it onto another cable.
+- **Spade lugs** stop at the next screw: on a bus bar or a barrier strip, a lug comes in across
+  the bar, not over its neighbor's screw.
+- Near a stripped end of a multi-core cable, the duct's slots are sized for its cores.
+- **Breakout from Insert Wire.** Ends takes one pick per conductor: pick end A, then a terminal
+  for each conductor (or one per conductor at both ends), and each core goes to its own (a field
+  cable's L, N and PE onto three terminals). Before, Breakout was in the code but no command
+  offered it. Where the cores part, the cable comes in straight from behind the terminals if
+  that's clear, else from above (down into the gap in front of a terminal strip).
+- **A dressed harness is thicker by its dress**: a wire joining it lies against its ties, not
+  through them; one going past keeps clear of them.
+- Dress on wires that run together only in ducts says so ("nothing out in the open to dress").
+
+Routing along pathways (the owner: "routes still going haywire", wires shooting up for no reason):
+
+- **Pathways.** Where there are wire ducts, a wire's route is now planned along them as a panel
+  is wired: from its terminal into the duct beside it (the grid finds only this short way, the
+  "last mile"), along the ducts and the risers that join them (the network of ducts, its shortest
+  way with the fewest changes of duct), and out to its other terminal. The grid's own route is
+  still tried should that one not pass its checks. Insert Wire's reply says `planner: pathways`.
+- **Lanes in the ducts.** In a duct a wire takes a lane free along its stretch: across the floor
+  first, then a level up on the others, so wires lie beside and on one another there rather
+  than through. (Letting them pass through each other in ducts was tried: 39 pairs overlapped.)
+- **No more routes through the air.** The old fallback planner (slanted lines climbing over
+  everything: W26 to z 314, W31 to z 180) is gone. When the grid's routes all touch another
+  wire, the best of them is taken; when there's none at all, a straight placeholder between the
+  ends, and the reply says to route it by hand (planner `placeholder`).
+- **Breakout:** each core's run is planned the same way (it used the old planner: W12's blue core
+  climbed). A multi-core cable broken out with a duct on its way comes straight into the duct
+  from its other end (a gland), through a slot it fits, else where the duct's teeth are broken
+  off for it (cut, its width, down to the slots' bottom), and its jacket is stripped at the
+  duct's middle; the cores run on along the duct to their terminals.
+- `route.check` (SolidCraft's cable route check) was looked at for the tests: it needs a motion
+  study or a joint, so it doesn't check a panel's wiring.
+- Dual licensed under MIT or Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`).
+- **Tests:** `tools/tester/paint.sh` reads TESTER's painted faces into `terminals.json` (a
+  TypeScript `run_script`, `terminals.ts`); `wires.json` lays 35 wires on them with a Bunch and
+  a Dress between (`tools/sc/wire.sh` takes those steps too); `tools/sc/together.ts` measures how
+  much of a wire runs with others.
+
+Neat wiring (the owner's review of `TESTER_wired-04`, pink lines where the wires should have gone):
+
+- **The jacket is stripped inside the duct.** A field cable split in a duct ended its jacket
+  24 mm back from the split (the default jacket strip), outside the duct's wall. Its jacket now
+  runs in to 2 mm from the split, near the duct's middle, and comes in level with its gland.
+- **Broken-out cores in order.** In the duct each core takes its own lane along the floor to
+  beside its terminal: the core whose terminal is nearest takes the lane by the wall they leave
+  through, the next the lane inside it, and so on, so each leaves the duct before the next
+  one's lane passes and none crosses another. Each goes across at the jacket's height to above
+  its lane, then straight down onto the floor. Cores laid already are in the next one's way.
+- **Other wires keep off breakout cores.** A cable's cores' runs are kept with it, and later
+  wires keep clear of them as of any cable's route (in `TESTER_wired-05` nine pairs of wires
+  were laid through W12's and W13's cores).
+- **Round other wires, not over them.** Out on the panel, a route pays more to pass over or
+  under another wire, so it goes round it where it can; much more to pass over where another
+  wire goes into its terminal (W31 ran across the pads W25 and W26 were soldered to). In a duct,
+  where wires lie loose over one another, crossing costs nothing extra, and other wires there
+  aren't widened for a corner's cut.
+- **A route beside a harness** is taken only when it's square (a slanted near-kink one made
+  SolidCraft's split fail on W35).
+- **Tests:** `tools/sc/mcp.sh` keeps the headless server running when it's the AppImage's
+  `solidcraft-cli` (which stops with the script that started it).
+  - `TESTER_wired-06`: no wires overlapping, none into parts (`-04`: 4 pairs).
+  - `TESTER_wired-07`: one pair (W12 and W32), W35 failed (the beside route, fixed).
+  - `TESTER_wired-08`: 33 wires, none overlapping, none into parts, 406 s for all of them; rise
+    0 on all but W14 (18.7 mm), W11 (8.5) and W20 (4.2). `plugin test --require-cases` 20 of 20.
+  - Left: W14 (a 2-pair cable, 8 mm bend) comes into the narrow bottom duct beside W13's cores
+    and can't turn down onto the floor in what's left, so it goes over the duct; W20 runs past
+    X3 and back into it; Dress D1 finds W22-W24 together only in the ducts (nothing to dress).
+  - The plan entry's grid map (`map_at`) is drawn from the search box that holds the point.
+
+Excellent wiring, not just decent (a review of about 370 photos of panel shops' work; the rules
+they follow are in `docs/ROUTING.md`, "What excellent wiring looks like"):
+
+- **Graded.** `cargo run --example grade -- OUT.replies.jsonl` scores a TESTER run against those
+  rules. It reports wires crossing outside and inside the ducts, the detour into and out of
+  them, bends outside them, and rise. Insert's reply now carries its route (`routing.pts`) and
+  the ducts it was planned among (`routing.ducts`).
+- **Wires in order in a duct.** A wire's lane in a duct is chosen among the wires already there,
+  so that none crosses another where it leaves. The one leaving first, by a wall, lies nearest
+  that wall. When there's no room in that order, the duct is packed again and the wires whose
+  lanes moved are laid again in their new ones (a harness, and a breakout's cores, stay put).
+- **Pathway routes win far more often.** Planned alone, 15 to 18 of TESTER's 33 wires now
+  follow the ducts, up from about 7. Earlier, most were refused and the grid's own route was
+  taken. The causes, now fixed:
+  - A lane was tested against other wires' points, not their lines, so a long straight along
+    the duct looked free and the route ran into it.
+  - A riser listed before the duct it joins was never joined to it ("no way between its
+    ducts"), and a riser beyond the window round the wire's ends wasn't seen at all.
+  - Running back on itself where the wire came in by a slot just past its lane's start, steps
+    up and down too short to bend round, and a jog right after a terminal's short lead. These
+    are now made where there's room: drop first, then along; a gentle slope; the jog half way
+    down.
+  - Turning into a riser at the floor went through the wires between, or through the duct's
+    wall. The turn is tested, the lane taken is one clear of the wires it crosses, and the grid
+    finds the way through the walls' slots when the corner is blocked.
+- **Each end takes the duct that suits the whole route**, of those within reach (a terminal row
+  has a duct above and below), with the way out to each end costing one and a half times the
+  way along a duct.
+- **No long way round.** A pathway route more than 1.8 times the square distance between its
+  ends (plus 120 mm) is refused: two terminals near each other by different ducts are wired
+  directly (W04 had gone 1256 mm round the panel). So is one whose way into the duct wanders
+  (more than three times its square distance, plus 60 mm).
+- **Boxed in by a wire on its own terminal:** it's no longer laid through that one as if it
+  weren't there (W31 through W13's and W14's runs). A pathway route through other wires is the
+  last resort, after the grid's least bad.
+- **Tests:** graded TESTER runs, `-10` (before) and `-22` (after):
+
+  | | `-10` | `-22` |
+  |---|---|---|
+  | Wires overlapping, into parts | 0, 0 | 0, 0 |
+  | Wires on pathway routes | 7 | 12 |
+  | Wire pairs crossing outside ducts | 53 | 50 |
+  | Wire pairs crossing inside ducts | 58 | 63 |
+  | Detour into and out of ducts | 638 mm | 716 mm |
+  | Bends outside ducts | 156 | 167 |
+  | Rise, all wires | 31.4 mm | 28.3 mm |
+  | Time, all inserts | 466 s | 590 s |
+
+  `-21` and `-22` gave the same results. A duct was re-laned three times (W20: two wires
+  moved; W22: three, which took 164 s). `plugin test --require-cases`: 20 of 20. Unit tests: 115.
+  - Left: TESTER has risers only on the right, so wires between terminal rows on the left go
+    across the panel on the grid (a real panel would have a riser there too). W14 still goes over
+    the duct (18.7 mm). W22–W24 lie together only in the ducts, so Dress D1 has nothing to
+    dress. The crossings inside ducts include wires at different levels, which is fine; the
+    grader doesn't tell them apart yet.
+
 ## 0.33.0
 
 - **Fixed: Insert failing with "solid.split_body failed … the intersection loop is left open"**

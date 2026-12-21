@@ -48,6 +48,45 @@ pub fn dist_to_segment(p: V3, a: V3, b: V3) -> f64 {
     dist(p, lerp(a, b, t))
 }
 
+/// How far apart the segments `a0`-`a1` and `b0`-`b1` come.
+pub fn segment_dist(a0: V3, a1: V3, b0: V3, b1: V3) -> f64 {
+    let (d1, d2, r) = (sub(a1, a0), sub(b1, b0), sub(a0, b0));
+    let (aa, ee, f) = (dot(d1, d1), dot(d2, d2), dot(d2, r));
+    let (s, t);
+    if aa <= 1e-12 && ee <= 1e-12 {
+        return dist(a0, b0);
+    }
+    if aa <= 1e-12 {
+        s = 0.0;
+        t = (f / ee).clamp(0.0, 1.0);
+    } else {
+        let c = dot(d1, r);
+        if ee <= 1e-12 {
+            t = 0.0;
+            s = (-c / aa).clamp(0.0, 1.0);
+        } else {
+            let b = dot(d1, d2);
+            let den = aa * ee - b * b;
+            let mut s0 = if den > 1e-12 {
+                ((b * f - c * ee) / den).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let mut t0 = (b * s0 + f) / ee;
+            if t0 < 0.0 {
+                t0 = 0.0;
+                s0 = (-c / aa).clamp(0.0, 1.0);
+            } else if t0 > 1.0 {
+                t0 = 1.0;
+                s0 = ((b - c) / aa).clamp(0.0, 1.0);
+            }
+            s = s0;
+            t = t0;
+        }
+    }
+    dist(lerp(a0, a1, s), lerp(b0, b1, t))
+}
+
 pub fn dist2(a: V2, b: V2) -> f64 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
 }

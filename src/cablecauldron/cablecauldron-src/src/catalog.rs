@@ -288,7 +288,7 @@ pub fn valid_hex(s: &str) -> bool {
 
 /// The color picker's named colors: id, title, #rrggbb. (`scheme`: the scheme's own;
 /// `custom`: the #rrggbb field.)
-pub const COLORS: [(&str, &str, &str); 13] = [
+pub const COLORS: [(&str, &str, &str); 14] = [
     ("black", "Black", "#1c1c1c"),
     ("white", "White", "#f2f2f2"),
     ("gray", "Gray", "#8c8c8c"),
@@ -300,6 +300,7 @@ pub const COLORS: [(&str, &str, &str); 13] = [
     ("purple", "Purple", "#7b3fb0"),
     ("brown", "Brown", "#6d4022"),
     ("pink", "Pink", "#e86aa0"),
+    ("green-yellow", "Green-yellow", "#9cc43a"),
     ("tan", "Tan", "#c9a86b"),
     ("clear", "Clear / natural", "#e8e2cf"),
 ];
@@ -331,10 +332,32 @@ pub fn parse_color(s: &str) -> Option<String> {
         "natural" | "clear/natural" => "clear".to_string(),
         other => other.to_string(),
     };
-    COLORS.iter().find(|c| c.0 == key).map(|c| c.2.to_string())
+    COLORS
+        .iter()
+        .find(|c| c.0.replace('-', "") == key)
+        .map(|c| c.2.to_string())
 }
 
 impl CableSpec {
+    /// Each conductor's insulation color, in layout order: the scheme's, but a single wire with no
+    /// jacket takes the color picked for it (the Color picker colors the jacket, or a lone wire).
+    pub fn insulation(&self) -> Vec<crate::colors::Color> {
+        let mut v = self.scheme.insulation(self.cable_type);
+        if self.cable_type == CableType::Conductors(1)
+            && !self.jacket
+            && let Some(hex) = &self.jacket_color
+        {
+            let named = COLORS.iter().find(|c| c.2.eq_ignore_ascii_case(hex));
+            let (name, hex): (&'static str, &'static str) = match named {
+                Some(c) => (c.0, c.2),
+                // (A custom color: kept for the run; there are few.)
+                None => ("custom", Box::leak(hex.clone().into_boxed_str())),
+            };
+            v = vec![crate::colors::Color { name, hex }];
+        }
+        v
+    }
+
     /// Read the Route Cable parameters. Absent fields (a hidden dialog row, an agent leaving one
     /// out) take the same defaults the dialog shows.
     pub fn from_params(p: &Value) -> Result<Self> {
@@ -763,5 +786,20 @@ mod tests {
             ..Default::default()
         };
         assert!(s.check(100.0, true, "strip_").is_err(), "nothing left");
+    }
+}
+
+#[cfg(test)]
+mod color_names {
+    #[test]
+    fn hyphenated_names_are_colors() {
+        assert_eq!(
+            super::parse_color("green-yellow").as_deref(),
+            Some("#9cc43a")
+        );
+        assert_eq!(
+            super::parse_color("Green Yellow").as_deref(),
+            Some("#9cc43a")
+        );
     }
 }

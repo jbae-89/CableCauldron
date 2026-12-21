@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 awg = json.loads((ROOT / "cablecauldron-src/data/awg.json").read_text())
 sizes = awg["sizes"]
 stranded = awg["stranded_scale"]
-VERSION = "0.33.0"
+VERSION = "0.34.0"
 DEFAULT_AWG = "22"
 
 TYPES = [("c1", "1 conductor"), ("c2", "2 conductor"), ("c3", "3 conductor"), ("c4", "4 conductor"), ("c5", "5 conductor"),
@@ -64,6 +64,8 @@ scheme_choice = {"type": "string", "title": "Color scheme", "default": "nec",
                  "oneOf": [{"const": k, "title": t, "description": d} for k, t, d in SCHEMES]}
 
 jacket_on = eq("jacket", True)
+# The color picker: a jacket's, or a single wire's own when it has none.
+colorable = {"any": [jacket_on, eq("cable_type", "c1")]}
 # Twist rows: round cables with more than one conductor (a single pair has no layout row).
 twistable = {"any": [eq("cable_type", "p1"), {"all": [eq("layout", "round"), {"not": eq("cable_type", "c1")}]}]}
 d0 = size(DEFAULT_AWG)
@@ -79,7 +81,7 @@ def strip_field(layer, end):
 COLORS = [("black", "Black", "#1c1c1c"), ("white", "White", "#f2f2f2"), ("gray", "Gray", "#8c8c8c"),
           ("red", "Red", "#c62828"), ("orange", "Orange", "#ef7d1a"), ("yellow", "Yellow", "#f2c40f"),
           ("green", "Green", "#2e9a3c"), ("blue", "Blue", "#2f63c4"), ("purple", "Purple", "#7b3fb0"),
-          ("brown", "Brown", "#6d4022"), ("pink", "Pink", "#e86aa0"), ("tan", "Tan", "#c9a86b"),
+          ("brown", "Brown", "#6d4022"), ("pink", "Pink", "#e86aa0"), ("green-yellow", "Green-yellow", "#9cc43a"), ("tan", "Tan", "#c9a86b"),
           ("clear", "Clear / natural", "#e8e2cf")]
 COLOR_CHOICES = [("scheme", "Scheme's color")] + [(k, t) for k, t, _ in COLORS] + [("custom", "Custom (#rrggbb below)")]
 (ROOT / "tools/colors.json").write_text(json.dumps(COLORS) + "\n")
@@ -120,13 +122,13 @@ CABLE_FIELDS = {
     "jacket_diameter": number("Jacket: outside diameter", 0, minimum=0, maximum=200,
                               description="A flat cable: its thickness (from the gauge unless Sizes is Custom)",
                               **{"x-solidcraft-visible-when": jacket_on}),
-    "jacket_color": {"type": "string", "title": "Jacket: color", "default": "scheme",
-                     "description": "The scheme's own jacket color, a common one, or Custom",
+    "jacket_color": {"type": "string", "title": "Color", "default": "scheme",
+                     "description": "The jacket's color (a single wire with no jacket: its own): the scheme's, a common one, or Custom",
                      "oneOf": [{"const": k, "title": t, "x-solidcraft-swatch": f"icons/swatch-{k}.png"} for k, t in COLOR_CHOICES],
-                     "x-solidcraft-visible-when": jacket_on},
-    "jacket_color_hex": {"type": "string", "title": "Jacket: custom color", "default": "", "maxLength": 7,
+                     "x-solidcraft-visible-when": colorable},
+    "jacket_color_hex": {"type": "string", "title": "Custom color", "default": "", "maxLength": 7,
                      "description": "#rrggbb",
-                     "x-solidcraft-visible-when": {"all": [jacket_on, eq("jacket_color", "custom")]}},
+                     "x-solidcraft-visible-when": {"all": [colorable, eq("jacket_color", "custom")]}},
     "strip_a_jacket": dict(strip_field("Jacket", "A"), **{"x-solidcraft-visible-when": jacket_on}),
     "strip_b_jacket": dict(strip_field("Jacket", "B"), **{"x-solidcraft-visible-when": jacket_on}),
     "lead_a": number("Straight lead at end A", 0, minimum=0, maximum=100000,
@@ -227,8 +229,8 @@ insert = {
         "x-solidcraft-field-order": "declared",
         "properties": {
             "ends": {"type": "array", "title": "Ends",
-                     "description": "Up to two places to wire: faces (leaves square to them), hole or pin edges (their center, along their axis), sketch points. An end terminated below may be left out: it's placed back from its contacts. None: 50 mm from the origin.",
-                     "maxItems": 2,
+                     "description": "Its two ends: faces (leaves square to them), hole or pin edges, sketch points. A multi-core cable broken out: one end, then a terminal per conductor (or one per conductor at both ends). None: 50 mm from the origin.",
+                     "maxItems": 16,
                      "x-solidcraft-selection": {"version": 1, "accept": ["sketch_point", "sketch_curve", "edge", "face"]}},
             "waypoints": WAYPOINTS,
             "length": number("Length", 50, minimum=1, maximum=100000, description="With no ends picked: how long the wire is (shown only then)"),
@@ -463,7 +465,7 @@ LAYOUT = [
                  "jacket_diameter", "twist", "lay_length", "roll", "min_bend", "lead_a", "lead_b", "component"]),
 ]
 TITLES = {
-    "jacket_color": "Jacket color", "jacket_color_hex": "Custom jacket color",
+    "jacket_color": "Color", "jacket_color_hex": "Custom color",
     "strip_a_jacket": "Jacket stripped", "strip_b_jacket": "Jacket stripped",
     "strip_a_insulation": "Insulation stripped", "strip_b_insulation": "Insulation stripped",
     "a_terminate": "Terminate", "b_terminate": "Terminate", "a_style": "Termination", "b_style": "Termination",
@@ -640,10 +642,11 @@ def check(m):
 
 
 check(manifest)
-out = ROOT / "cablecauldron/plugin.json"
+# (CC_OUT: another package folder, for a test build beside the real one.)
+out = Path(os.environ["CC_OUT"]) / "plugin.json" if os.environ.get("CC_OUT") else ROOT / "cablecauldron/plugin.json"
 # Compact: SolidCraft refuses a manifest over 64 KiB.
 text = json.dumps(manifest, separators=(",", ":"), ensure_ascii=False) + "\n"
 if len(text.encode()) > 64 * 1024:
     raise SystemExit(f"plugin.json is {len(text.encode())} bytes: over SolidCraft's 64 KiB")
 out.write_text(text)
-print(f"{out.relative_to(ROOT)}: {len(text.encode())} bytes")
+print(f"{out}: {len(text.encode())} bytes")

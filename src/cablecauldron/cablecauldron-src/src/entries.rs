@@ -150,7 +150,29 @@ pub fn pick_end(h: &mut dyn Host, pick: &Value) -> Result<WireEnd> {
         }
         "face" => {
             let (_, face) = find_face(h, pick)?;
-            face_end(&face).ok_or_else(|| Error::invalid(field, "that face has no center"))
+            let mut end =
+                face_end(&face).ok_or_else(|| Error::invalid(field, "that face has no center"))?;
+            // On a broad flat face (a board, a plate: not a terminal's entry), where it was
+            // picked: a pad on a circuit board is not at the board's middle.
+            if let (Some(p), Some(n)) = (at, end.out)
+                && face.get("cylinder").is_none_or(Value::is_null)
+                && face
+                    .get("area")
+                    .and_then(Value::as_f64)
+                    .is_some_and(|a| a > BROAD_FACE)
+            {
+                end.at = sub(p, scale(n, dot(sub(p, end.at), n)));
+            }
+            // The bottom of a hole (a clamp's entry, picked inside it): the wire comes to it from
+            // the hole's mouth, so its end is there; a ferrule then goes on in (see
+            // `cable::insert_depth_at`).
+            if let (Some(n), Some(body)) = (end.out, pick.get("body").and_then(Value::as_str)) {
+                let d = hole_mouth(h, body, end.at, n)?;
+                if d > 0.5 {
+                    end.at = add(end.at, scale(n, d));
+                }
+            }
+            Ok(end)
         }
         "" => Err(Error::invalid(field, "a pick without a type")),
         other => Err(Error::invalid(
@@ -419,6 +441,48 @@ pub fn edge_end(e: &Value, picked: Option<V3>) -> Option<WireEnd> {
 
 /// The wire end at a model face: its centroid leaving along its outward normal; for a cylinder,
 /// on its axis and along it.
+/// How deep the hole is whose bottom is at `at` (facing `n`), mm: as far out along `n` as the
+/// part walls it in on all four sides (each side: the part within 1 to 6 mm of the middle), up to
+/// 30 mm; 0 for a face out in the open, or one walled on two sides only (between the barriers of
+/// a terminal strip: open in front and behind).
+fn hole_mouth(h: &mut dyn Host, body: &str, at: V3, n: V3) -> Result<f64> {
+    let f = cable::square_frame(at, n);
+    const STEPS: usize = 60;
+    const RADII: [f64; 6] = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
+    let sides = [f.x, scale(f.x, -1.0), f.y, scale(f.y, -1.0)];
+    let mut pts = Vec::new();
+    for i in 1..=STEPS {
+        let c = add(at, scale(n, 0.5 * i as f64));
+        for w in sides {
+            for r in RADII {
+                pts.push(add(c, scale(w, r)));
+            }
+        }
+    }
+    // (A part that can't be asked: no hole to go by.)
+    let Ok(inside) = crate::mesh::classify(h, body, &pts) else {
+        return Ok(0.0);
+    };
+    let per = sides.len() * RADII.len();
+    let walled = |i: usize| {
+        (0..sides.len()).all(|s| {
+            inside[i * per + s * RADII.len()..i * per + (s + 1) * RADII.len()]
+                .iter()
+                .any(|x| *x)
+        })
+    };
+    let depth = (0..STEPS).take_while(|i| walled(*i)).count();
+    Ok(if depth == STEPS {
+        0.0
+    } else {
+        0.5 * depth as f64
+    })
+}
+
+/// A flat face bigger than this (mm²) is a surface a wire is placed on where it's picked, not a
+/// terminal's entry (whose middle is where the wire goes in).
+const BROAD_FACE: f64 = 60.0;
+
 pub fn face_end(f: &Value) -> Option<WireEnd> {
     let c = v3(f.get("centroid")).or_else(|| v3(f.get("point")))?;
     if let Some(cyl) = f.get("cylinder").filter(|x| !x.is_null())
@@ -436,11 +500,54 @@ pub fn face_end(f: &Value) -> Option<WireEnd> {
     })
 }
 
+/// Ends picked one per conductor (a multi-core cable broken out to its terminals, each core to
+/// its own): two picks are its two ends; one and then one per conductor, end A and each
+/// conductor's terminal at end B; one per conductor at each end (A's, then B's), both broken out.
+/// The picks per conductor become that end's contacts (`b_conductor_1` ...), finished as the
+/// end's termination says (bare copper if not terminated).
+fn conductor_picks(p: &Value, n: usize) -> Result<Value> {
+    let picks = p
+        .get("ends")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if picks.len() <= 2 {
+        return Ok(p.clone());
+    }
+    let mut q = p.clone();
+    let (a, b): (Vec<Value>, Vec<Value>) = if picks.len() == n + 1 {
+        (vec![picks[0].clone()], picks[1..].to_vec())
+    } else if picks.len() == 2 * n {
+        (picks[..n].to_vec(), picks[n..].to_vec())
+    } else {
+        return Err(Error::invalid(
+            "ends",
+            format!(
+                "pick its two ends, or one end and then a terminal for each of its {n} conductors (or one for each at both ends)"
+            ),
+        ));
+    };
+    let mut ends = Vec::new();
+    for (e, list) in [("a", &a), ("b", &b)] {
+        if list.len() == 1 {
+            ends.push(list[0].clone());
+            continue;
+        }
+        for (k, pick) in list.iter().enumerate() {
+            q[format!("{e}_conductor_{}", k + 1)] = json!([pick]);
+        }
+    }
+    q["ends"] = json!(ends);
+    Ok(q)
+}
+
 /// The `insert` entry: a cable between up to two picked ends (none: 50 mm from the origin along
 /// X), on a 3D spline route the person then shapes by dragging its points.
 pub fn insert(h: &mut dyn Host, p: &Value) -> Result<Value> {
     let mut spec = CableSpec::from_params(p)?;
     let n = spec.cable_type.count() as usize;
+    let fanned = conductor_picks(p, n)?;
+    let p = &fanned;
     // How each end ends: read (and its contacts checked) before anything is made.
     // "Terminate end A/B" with no contacts of its own: the end is finished where it's picked
     // (the Ends are where the cable starts and stops, terminated or not). Contacts (scripts)
@@ -526,16 +633,31 @@ pub fn insert(h: &mut dyn Host, p: &Value) -> Result<Value> {
     } else {
         route_ends_with_contacts(h, &spec, &picked, &end_a, &end_b)?
     };
-    let (end_a, end_b) = if swapped {
+    let (mut end_a, mut end_b) = if swapped {
         (end_b, end_a)
     } else {
         (end_a, end_b)
     };
+    // A cable split in a duct: its jacket runs right in to the split, stripped there (inside the
+    // duct, not before it), unless a jacket strip was asked for.
+    for (k, e) in [&mut end_a, &mut end_b].into_iter().enumerate() {
+        let split = ends
+            .get(k)
+            .and_then(|v| v.get("split"))
+            .and_then(Value::as_bool)
+            == Some(true);
+        if split && e.jacket <= 0.0 {
+            e.jacket = 2.0;
+        }
+    }
     let lay_on = lay_on_picks(p);
     let length = p.get("length").and_then(Value::as_f64).unwrap_or(50.0);
     // The route: existing curves or edges (as picked), or planned between the ends.
     let mut reroute: Vec<String> = Vec::new();
-    let planned = if path {
+    // (Laid as if the others weren't there: its leads, to plan it again with them if one of them
+    // can't be laid round it.)
+    let mut boxed_leads: Option<[f64; 2]> = None;
+    let mut planned = if path {
         if !ends.is_empty() || !lay_on.is_empty() {
             return Err(Error::invalid(
                 "path",
@@ -626,11 +748,18 @@ pub fn insert(h: &mut dyn Host, p: &Value) -> Result<Value> {
         });
         let mut prefs = crate::grid::prefs();
         prefs.thin_reach = thin_reach;
-        prefs.insert = [0, 1].map(|k| {
-            in_place
-                .get(["a", "b"][k])
-                .map_or(0.0, |st| cable::insert_depth(st, &sec))
-        });
+        let picks = p
+            .get("ends")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let mut insert = [0.0; 2];
+        for k in 0..2 {
+            if let Some(st) = in_place.get(["a", "b"][k]) {
+                insert[k] = cable::insert_depth_at(h, st, &sec, picks.get(k))?;
+            }
+        }
+        prefs.insert = insert;
         prefs.planes = route_planes(h, p)?;
         crate::grid::set_prefs(prefs.clone());
         let first = plan_insert(h, &spec, &ends, &lay_on, length, &tag, leads)?;
@@ -647,33 +776,84 @@ pub fn insert(h: &mut dyn Host, p: &Value) -> Result<Value> {
             crate::grid::set_prefs(prefs);
             // The ones its route then runs into; none of them on one of its own terminals (that
             // one can't go round it: both want the same place).
-            let mine: Vec<V3> = free.0.pieces.iter().flat_map(|p| (0..=8).map(move |k| p.at(k as f64 / 8.0).0)).collect();
+            let mine: Vec<V3> = free
+                .0
+                .pieces
+                .iter()
+                .flat_map(|p| (0..=8).map(move |k| p.at(k as f64 / 8.0).0))
+                .collect();
             let mine = crate::dress::resample(&mine, 1.0);
             let r_new = Section::new(&spec).outside() / 2.0;
             let mut in_way = Vec::new();
+            let mut shared: Vec<String> = Vec::new();
             for rec in &doc.cables {
-                let Ok(theirs) = crate::dress::route_points(h, rec) else { continue };
+                let Ok(theirs) = crate::dress::route_points(h, rec) else {
+                    continue;
+                };
                 let touch = r_new + rec.outside / 2.0 + 0.5;
-                if !theirs.iter().any(|q| mine.windows(2).any(|w| crate::geom::dist_to_segment(*q, w[0], w[1]) < touch)) {
+                if !theirs.iter().any(|q| {
+                    mine.windows(2)
+                        .any(|w| crate::geom::dist_to_segment(*q, w[0], w[1]) < touch)
+                }) {
                     continue;
                 }
                 let ends_of = |v: &[V3]| [v.first().copied(), v.last().copied()];
-                // (One on the same terminal stays: they come in to it together.)
-                if ends_of(&theirs).iter().flatten().any(|e| ends_of(&mine).iter().flatten().any(|m| dist(*e, *m) < 2.0 * touch)) {
+                // (One on the same terminal stays: they come in to it together. Its route then
+                // isn't laid again round this one, so this one can't be laid through it.)
+                if ends_of(&theirs).iter().flatten().any(|e| {
+                    ends_of(&mine)
+                        .iter()
+                        .flatten()
+                        .any(|m| dist(*e, *m) < 2.0 * touch)
+                }) {
+                    shared.push(rec.tag.clone());
                     continue;
                 }
                 in_way.push(rec.tag.clone());
             }
-            if fell {
+            // (A harness, bunched and dressed, isn't moved out of the way: its ties would be left
+            // round nothing.)
+            let harness: Vec<&String> = in_way
+                .iter()
+                .filter(|t| doc.cables.iter().any(|c| &c.tag == *t && c.bunched))
+                .collect();
+            if !harness.is_empty() {
+                h.log(&format!(
+                    "insert: boxed in, by a harness too ({}): not laid across it",
+                    harness
+                        .iter()
+                        .map(|t| t.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+            }
+            if !shared.is_empty() {
+                h.log(&format!(
+                    "insert: boxed in, by {} on its own terminal too: not laid through it",
+                    shared.join(", ")
+                ));
+            }
+            if fell || !harness.is_empty() || !shared.is_empty() {
                 Ok(first)
             } else {
-                h.log(&format!("insert: boxed in by {}: laid as if they weren't, they go round it after", in_way.join(", ")));
+                h.log(&format!(
+                    "insert: boxed in by {}: laid as if they weren't, they go round it after",
+                    in_way.join(", ")
+                ));
                 reroute = in_way;
+                boxed_leads = Some(leads);
                 Ok(free)
             }
         } else {
             Ok(first)
         }
+    };
+    // Its duct packed again (no room for it in order among the wires there): the ones whose
+    // lanes moved, to lay again in them.
+    let repack: Vec<crate::pathways::LaneAssign> = if ON_PATHWAYS.with(|g| g.get()) {
+        crate::pathways::REPACKED.with(|x| std::mem::take(&mut *x.borrow_mut()))
+    } else {
+        Vec::new()
     };
     // (Tests: the route as planned, nothing built.)
     if p.get("plan_only").and_then(Value::as_bool) == Some(true)
@@ -694,7 +874,7 @@ pub fn insert(h: &mut dyn Host, p: &Value) -> Result<Value> {
             })
             .collect();
         return Ok(
-            json!({"length_mm": plan.length, "min_bend_mm": plan.min_radius, "pieces": pieces, "passes_through": hits, "plan_only": true}),
+            json!({"length_mm": plan.length, "min_bend_mm": plan.min_radius, "pieces": pieces, "passes_through": hits, "plan_only": true, "routing": route_stats(plan)}),
         );
     }
     // Laid as if the others weren't there: each one its route runs into is laid again first,
@@ -703,23 +883,43 @@ pub fn insert(h: &mut dyn Host, p: &Value) -> Result<Value> {
     if !reroute.is_empty()
         && let Ok((plan, _, _)) = &planned
     {
-        let mine: Vec<V3> = plan.pieces.iter().flat_map(|p| (0..=8).map(move |k| p.at(k as f64 / 8.0).0)).collect();
+        let mine: Vec<V3> = plan
+            .pieces
+            .iter()
+            .flat_map(|p| (0..=8).map(move |k| p.at(k as f64 / 8.0).0))
+            .collect();
         let mine = crate::dress::resample(&mine, 1.0);
         let r_new = Section::new(&spec).outside() / 2.0;
         let saved = crate::grid::prefs();
-        let others: Vec<crate::store::CableRecord> = doc.cables.iter().filter(|c| reroute.contains(&c.tag)).cloned().collect();
+        let others: Vec<crate::store::CableRecord> = doc
+            .cables
+            .iter()
+            .filter(|c| reroute.contains(&c.tag))
+            .cloned()
+            .collect();
         for rec in others {
-            let Some(body) = crate::object::any_live_body(h, &rec)? else { continue };
+            let Some(body) = crate::object::any_live_body(h, &rec)? else {
+                continue;
+            };
             h.log(&format!("insert: {} laid again, round {tag}", rec.tag));
-            crate::grid::set_prefs(crate::grid::Prefs { extra_lanes: vec![(mine.clone(), r_new)], ..saved.clone() });
+            crate::grid::set_prefs(crate::grid::Prefs {
+                extra_lanes: vec![(mine.clone(), r_new)],
+                ..saved.clone()
+            });
             // (Not if it would then take the old planner's way: it stays as it was.)
             KEEP_IF_FALLBACK.with(|f| f.set(true));
-            let r = edit(h, &json!({"cable": [{"type": "body", "name": body}], "replan": true}));
+            let r = edit(
+                h,
+                &json!({"cable": [{"type": "body", "name": body}], "replan": true}),
+            );
             KEEP_IF_FALLBACK.with(|f| f.set(false));
             crate::grid::set_prefs(saved.clone());
             match r {
                 Err(Error::Unsupported(why)) if why.contains(KEPT) => {
-                    relaid_notes.push(format!("{} is in its way and couldn't be laid round it: left as it was", rec.tag));
+                    relaid_notes.push(format!(
+                        "{} is in its way and couldn't be laid round it: left as it was",
+                        rec.tag
+                    ));
                 }
                 other => {
                     other?;
@@ -727,6 +927,78 @@ pub fn insert(h: &mut dyn Host, p: &Value) -> Result<Value> {
                 }
             }
         }
+        doc = Document::load(h)?;
+        // One of them couldn't be laid round it: laid across it, the two would run through each
+        // other. Planned again round all of them as they are now (the others have moved).
+        if let Some(leads) = boxed_leads
+            && relaid_notes.iter().any(|n| n.contains("left as it was"))
+        {
+            h.log("insert: one in its way stayed: planned again round them all");
+            planned = Ok(plan_insert(h, &spec, &ends, &lay_on, length, &tag, leads)?);
+            relaid_notes.push("planned again round the ones that stayed".into());
+        }
+    }
+    // The duct packed again: each wire whose lane moved is laid again in its new one, so they all
+    // lie in order (none crossing another where it leaves the duct).
+    let movers: Vec<String> = {
+        let mut m: Vec<String> = repack
+            .iter()
+            .map(|a| a.tag.clone())
+            .filter(|t| *t != tag && !reroute.contains(t))
+            .collect();
+        m.sort();
+        m.dedup();
+        m.retain(|t| doc.cables.iter().any(|c| &c.tag == t && !c.bunched));
+        m
+    };
+    if !movers.is_empty()
+        && let Ok((plan, _, _)) = &planned
+    {
+        let mine: Vec<V3> = plan
+            .pieces
+            .iter()
+            .flat_map(|p| (0..=8).map(move |k| p.at(k as f64 / 8.0).0))
+            .collect();
+        let mine = crate::dress::resample(&mine, 1.0);
+        let r_new = Section::new(&spec).outside() / 2.0;
+        let saved = crate::grid::prefs();
+        h.log(&format!(
+            "insert: no room in order in its duct: {} laid again in new lanes",
+            movers.join(", ")
+        ));
+        crate::pathways::ASSIGNED.with(|a| *a.borrow_mut() = repack.clone());
+        for t in &movers {
+            let Some(rec) = doc.cables.iter().find(|c| &c.tag == t).cloned() else {
+                continue;
+            };
+            let Some(body) = crate::object::any_live_body(h, &rec)? else {
+                continue;
+            };
+            crate::grid::set_prefs(crate::grid::Prefs {
+                extra_lanes: vec![(mine.clone(), r_new)],
+                ..saved.clone()
+            });
+            KEEP_IF_FALLBACK.with(|f| f.set(true));
+            let r = edit(
+                h,
+                &json!({"cable": [{"type": "body", "name": body}], "replan": true}),
+            );
+            KEEP_IF_FALLBACK.with(|f| f.set(false));
+            crate::grid::set_prefs(saved.clone());
+            match r {
+                Err(Error::Unsupported(why)) if why.contains(KEPT) => {
+                    relaid_notes.push(format!(
+                        "{t}: its lane moved, but it couldn't be laid again there: left as it was"
+                    ));
+                }
+                Err(e) => {
+                    crate::pathways::ASSIGNED.with(|a| a.borrow_mut().clear());
+                    return Err(e);
+                }
+                Ok(_) => relaid_notes.push(format!("{t} laid again in a new lane, in order")),
+            }
+        }
+        crate::pathways::ASSIGNED.with(|a| a.borrow_mut().clear());
         doc = Document::load(h)?;
     }
     let place = if options.component {
@@ -860,15 +1132,23 @@ fn route_ends_with_contacts(
     if picked.len() >= 2 || (!has(a) && !has(b)) {
         return Ok((picked.to_vec(), false));
     }
-    let place =
-        |h: &mut dyn Host, e: &cable::EndSetup, prefix: &str| placed_end(h, spec, e, prefix);
+    let place = |h: &mut dyn Host, e: &cable::EndSetup, prefix: &str, other: Option<&Value>| {
+        let other = match other {
+            Some(p) => Some(pick_end(h, p)?.at),
+            None => None,
+        };
+        placed_end(h, spec, e, prefix, other)
+    };
     Ok(match (has(a), has(b), picked.first()) {
-        (true, true, _) => (vec![place(h, a, "a_")?, place(h, b, "b_")?], false),
-        (true, false, Some(p)) => (vec![place(h, a, "a_")?, p.clone()], false),
-        (false, true, Some(p)) => (vec![p.clone(), place(h, b, "b_")?], false),
-        (true, false, None) => (vec![place(h, a, "a_")?], false),
+        (true, true, _) => (
+            vec![place(h, a, "a_", None)?, place(h, b, "b_", None)?],
+            false,
+        ),
+        (true, false, Some(p)) => (vec![place(h, a, "a_", Some(p))?, p.clone()], false),
+        (false, true, Some(p)) => (vec![p.clone(), place(h, b, "b_", Some(p))?], false),
+        (true, false, None) => (vec![place(h, a, "a_", None)?], false),
         // Only end B placed, nothing for A: the route has one end, which is its end A.
-        (false, true, None) => (vec![place(h, b, "b_")?], true),
+        (false, true, None) => (vec![place(h, b, "b_", None)?], true),
         (false, false, _) => (picked.to_vec(), false),
     })
 }
@@ -880,6 +1160,7 @@ fn placed_end(
     spec: &CableSpec,
     e: &cable::EndSetup,
     prefix: &str,
+    other: Option<V3>,
 ) -> Result<Value> {
     let contacts: Vec<WireEnd> = e
         .targets
@@ -952,6 +1233,10 @@ fn placed_end(
         };
         let size =
             cable::SpadeSize::fitted(2.0 * section.r_conductor, (head > 0.0).then_some(head));
+        let others = match body.as_deref() {
+            Some(b) => screws_on(h, b, c, out, 30.0)?,
+            None => Vec::new(),
+        };
         let way = most_open_way(
             h,
             c,
@@ -959,6 +1244,8 @@ fn placed_end(
             lift + section.r_insulation,
             size.behind + size.barrel_length,
             head + 0.5,
+            &others,
+            size.tongue_width / 2.0,
         )?;
         let reach =
             size.behind + size.barrel_length + 2.0 * bend + section.r_insulation * 2.0 + 4.0;
@@ -981,9 +1268,177 @@ fn placed_end(
         2.0 * section.r_insulation,
     );
     let back = spread + 2.0 * bend + rise + 10.0;
-    Ok(
-        json!({"type": "placed", "point": crate::geom::add(c, crate::geom::scale(out, back)), "out": out}),
-    )
+    // A multi-core cable broken out with a duct on the way to its other end: its cores part in
+    // the duct, the jacket pulled back to there, coming in through the duct's wall on that side
+    // (through a slot it fits, else where the teeth are broken off for it).
+    if contacts.len() > 1
+        && let Some(other) = other
+        && let Some((s, way)) = duct_split(h, c, other, section.outside() / 2.0, &spec.name)?
+    {
+        return Ok(json!({"type": "placed", "point": s, "out": way, "split": true}));
+    }
+    let at = crate::geom::add(c, crate::geom::scale(out, back));
+    // Its straight lead (the jacket's strip sits on it) runs back from there: straight back from
+    // the terminals if that's clear, else up off the panel (a field cable broken out in the gap
+    // between a duct and a terminal strip comes down into the gap, not through the duct's walls).
+    let mut way = out;
+    if contacts.len() > 1 {
+        let probe = cable::part_probe(h, "", &[at])?;
+        let reach = back.max(20.0);
+        for cand in [out, [0.0, 0.0, 1.0]] {
+            let pts: Vec<V3> = (1..=((reach / 1.0) as usize))
+                .map(|i| crate::geom::add(at, crate::geom::scale(cand, i as f64)))
+                .collect();
+            let hit = cable::ProbeSpace {
+                probe: &probe,
+                h: &mut *h,
+                exact_near: vec![at],
+                exact_within: 60.0,
+            }
+            .inside_points(&pts)?
+            .iter()
+            .any(|x| *x);
+            if !hit {
+                way = cand;
+                break;
+            }
+        }
+    }
+    Ok(json!({"type": "placed", "point": at, "out": way}))
+}
+
+/// Where a multi-core cable from `other` to contacts round `c` parts into its cores: in the
+/// duct on its way, opposite `other` (it comes straight in through the wall on that side), its
+/// jacket stripped at the duct's middle, at the height
+/// of the bottom of the wall's slots; and the way its jacket leaves there (out through the wall).
+/// The jacket goes through a slot when one is wide enough (the point moved along to it), else
+/// the teeth there are broken off for it (cut from the duct, the jacket's width, down to the
+/// slots' bottom), as a panel builder does. None: no duct on its way.
+fn duct_split(h: &mut dyn Host, c: V3, other: V3, r: f64, name: &str) -> Result<Option<(V3, V3)>> {
+    let probe = cable::part_probe(h, "", &[c, other])?;
+    let chs = crate::pathways::channels(&mut cable::ProbeSpace {
+        probe: &probe,
+        h: &mut *h,
+        exact_near: vec![c, other],
+        exact_within: 60.0,
+    })?;
+    let xy = |p: V3, q: V3| (p[0] - q[0]).hypot(p[1] - q[1]);
+    let Some(ch) = chs
+        .iter()
+        .filter(|ch| {
+            ch.xy_dist(c) < 80.0 && ch.xy_dist(other) + ch.xy_dist(c) < xy(other, c) + 40.0
+        })
+        .min_by(|a, b| {
+            (a.xy_dist(other) + a.xy_dist(c)).total_cmp(&(b.xy_dist(other) + b.xy_dist(c)))
+        })
+        .copied()
+    else {
+        return Ok(None);
+    };
+    let Some(duct) = probe.body_with_box(ch.lo, ch.hi) else {
+        return Ok(None);
+    };
+    let sign = if other[ch.m] < ch.mid { -1.0 } else { 1.0 };
+    let wall = if sign < 0.0 {
+        ch.lo[ch.m] + 1.5
+    } else {
+        ch.hi[ch.m] - 1.5
+    };
+    // (Straight in from the other end, as a field cable comes up from its gland; its cores run
+    // on along the duct to their terminals.)
+    let along0 = other[ch.k].clamp(ch.lo[ch.k] + 12.0, ch.hi[ch.k] - 12.0);
+    // The wall there, every half millimeter along (12 mm either way) and up: its slots.
+    const N: usize = 49;
+    let nz = (((ch.hi[2] - ch.floor) / 0.5).floor() as usize).max(1);
+    let mut pts = Vec::new();
+    for i in 0..N {
+        for zi in 0..nz {
+            let mut p = [0.0; 3];
+            p[ch.k] = along0 - 12.0 + 0.5 * i as f64;
+            p[ch.m] = wall;
+            p[2] = ch.floor + 0.5 + 0.5 * zi as f64;
+            pts.push(p);
+        }
+    }
+    let ins = cable::ProbeSpace {
+        probe: &probe,
+        h: &mut *h,
+        exact_near: vec![c],
+        exact_within: 60.0,
+    }
+    .inside_points(&pts)?;
+    let open = |i: usize, zi: usize| !ins[i * nz + zi];
+    // The slots' bottom: the lowest the wall is open, up from there to its top.
+    let bottom = (0..N)
+        .filter_map(|i| (0..nz).find(|zi| (*zi..nz).all(|z| open(i, z))))
+        .min()
+        .map_or(ch.hi[2], |zi| ch.floor + 0.5 + 0.5 * zi as f64);
+    // (Level with where it comes from, when the slots are open that high: straight in, not
+    // sloping down to the slots' bottom.)
+    let z = (bottom + r + 0.6).max(other[2].min(ch.hi[2] - r - 0.5));
+    // A slot the jacket fits through (open across its height, its width): the nearest.
+    let zi_of = |zz: f64| (((zz - ch.floor - 0.5) / 0.5).round().max(0.0) as usize).min(nz - 1);
+    let (z0, z1) = (zi_of(z - r), zi_of(z + r));
+    let free_at = |i: usize| (z0..=z1).all(|zz| open(i, zz));
+    let need = ((2.0 * r + 0.6) / 0.5).ceil() as usize;
+    let mut fit: Option<f64> = None;
+    let mut i = 0;
+    while i < N {
+        if !free_at(i) {
+            i += 1;
+            continue;
+        }
+        let s0 = i;
+        while i < N && free_at(i) {
+            i += 1;
+        }
+        if i - s0 >= need {
+            let centre = along0 - 12.0 + 0.25 * (s0 + i - 1) as f64;
+            if fit.is_none_or(|f| (centre - along0).abs() < (f - along0).abs()) {
+                fit = Some(centre);
+            }
+        }
+    }
+    let along = match fit {
+        Some(a) => a,
+        None => {
+            // Teeth broken off: the jacket's width and a millimeter each side, from the slots'
+            // bottom up, through the wall.
+            let w = 2.0 * r + 2.0;
+            let mut corner = [0.0; 3];
+            corner[ch.k] = along0 - w / 2.0;
+            corner[ch.m] = wall - 2.5;
+            corner[2] = bottom;
+            let mut size = [0.0; 3];
+            size[ch.k] = w;
+            size[ch.m] = 5.0;
+            size[2] = ch.hi[2] - bottom + 1.0;
+            h.run(
+                "solid.box",
+                &json!({"corner": corner, "length": size[0], "width": size[1], "height": size[2],
+                        "operation": "cut", "targets": [duct], "name": format!("{duct} teeth broken for {name}")}),
+            )?;
+            h.log(&format!(
+                "breakout: {duct}'s teeth broken off for {name}'s jacket at {along0:.1}"
+            ));
+            // (What was known of the duct's shape this run is out of date now.)
+            crate::mesh::MESHES.with(|m| {
+                m.borrow_mut().remove(&duct);
+            });
+            cable::INSIDE.with(|m| m.borrow_mut().clear());
+            along0
+        }
+    };
+    // Its jacket stripped inside the duct, once it's all the way in: at the middle, as it's
+    // usually done (not at the wall it came in by).
+    let s = ch.at(along, 0.0, z);
+    let mut way = [0.0; 3];
+    way[ch.m] = sign;
+    h.log(&format!(
+        "breakout: its cores part in {duct} at {:?}",
+        s.map(|x| (x * 10.0).round() / 10.0)
+    ));
+    Ok(Some((s, way)))
 }
 
 /// Where a cable ending in a spade lug on the face `pick` ends: the front of the lug's barrel,
@@ -1018,6 +1473,10 @@ fn spade_end(h: &mut dyn Host, spec: &CableSpec, pick: &Value) -> Result<Value> 
     };
     let size = cable::SpadeSize::fitted(2.0 * section.r_conductor, (head > 0.0).then_some(head));
     let lift = size.boot_out.max(section.r_insulation);
+    let others = match body.as_deref() {
+        Some(b) => screws_on(h, b, stud, n, 30.0)?,
+        None => Vec::new(),
+    };
     let way = most_open_way(
         h,
         stud,
@@ -1025,6 +1484,8 @@ fn spade_end(h: &mut dyn Host, spec: &CableSpec, pick: &Value) -> Result<Value> 
         lift + section.r_insulation,
         size.behind + size.barrel_length,
         head + 0.5,
+        &others,
+        size.tongue_width / 2.0,
     )?;
     let front = add(add(stud, scale(way, size.behind)), scale(n, lift));
     h.log(&format!(
@@ -1074,7 +1535,50 @@ pub fn screw_near(h: &mut dyn Host, body: &str, near: V3, n: V3) -> Result<Optio
 /// Along a face (normal `n`) from `at`, `lift` above it: of eight ways round, the one with the
 /// most room: open space beside it and rising away from the face (not under a cover or into a
 /// housing). A spade lug's cable comes in from there.
-fn most_open_way(h: &mut dyn Host, at: V3, n: V3, lift: f64, own: f64, skip: f64) -> Result<V3> {
+/// The other screws or studs on a face of `body` (normal `n`) within `within` of `at`, not the one
+/// at `at`: where each meets the face, and its radius.
+fn screws_on(h: &mut dyn Host, body: &str, at: V3, n: V3, within: f64) -> Result<Vec<(V3, f64)>> {
+    let r = h.run("model.faces", &json!({"body": body}))?;
+    let mut out: Vec<(V3, f64)> = Vec::new();
+    for f in r
+        .get("faces")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let Some(cyl) = f.get("cylinder").filter(|c| !c.is_null()) else {
+            continue;
+        };
+        let (Some(o), Some(ax), Some(rad)) = (
+            v3(cyl.get("origin")),
+            v3(cyl.get("axis")).and_then(unit),
+            cyl.get("radius").and_then(Value::as_f64),
+        ) else {
+            continue;
+        };
+        if dot(ax, n).abs() < 0.95 || !(0.8..=6.0).contains(&rad) {
+            continue;
+        }
+        let foot = add(o, scale(ax, dot(sub(at, o), n) / dot(ax, n)));
+        let d = dist(foot, at);
+        if d > 1.0 && d < within && !out.iter().any(|(q, _)| dist(*q, foot) < 0.5) {
+            out.push((foot, rad));
+        }
+    }
+    Ok(out)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn most_open_way(
+    h: &mut dyn Host,
+    at: V3,
+    n: V3,
+    lift: f64,
+    own: f64,
+    skip: f64,
+    others: &[(V3, f64)],
+    half: f64,
+) -> Result<V3> {
     let f = cable::square_frame(at, n);
     let ways: Vec<V3> = (0..8)
         .map(|k| {
@@ -1096,6 +1600,9 @@ fn most_open_way(h: &mut dyn Host, at: V3, n: V3, lift: f64, own: f64, skip: f64
             pts.push(add(p, scale(n, -(lift + 1.0))));
             // Just under the face's own surface: where its own face (the one the lug lies on) ends.
             pts.push(add(p, scale(n, -(lift + 0.3))));
+            // At the top of its boot: a neighboring screw's head, raised off the face (a lug
+            // slides under it), is in the way there.
+            pts.push(add(p, scale(n, lift.max(2.5))));
         }
     }
     let probe = cable::part_probe(h, "", &[at])?;
@@ -1106,21 +1613,44 @@ fn most_open_way(h: &mut dyn Host, at: V3, n: V3, lift: f64, own: f64, skip: f64
         exact_within: 60.0,
     }
     .inside_points(&pts)?;
+    let at0 = at;
     let room = |k: usize| {
-        let at = |i: usize| 3 * (k * STEPS + i);
+        let at = |i: usize| 4 * (k * STEPS + i);
         // Its own face runs this far this way (then a gap, or its edge).
         let face = (0..STEPS).take_while(|i| inside[at(*i) + 2]).count() as f64 * 0.5;
+        // (Up to the next screw that way: a lug laid over a neighbor's screw is no lug.)
+        let way = ways[k];
+        let next = others
+            .iter()
+            .filter_map(|(q, r)| {
+                let v = sub(*q, at0);
+                let along = dot(v, way);
+                let side = dist(v, scale(way, along));
+                (along > 0.0 && side < r + half).then_some(along - r - half)
+            })
+            .fold(f64::INFINITY, f64::min);
         (0..STEPS)
             .take_while(|i| {
                 let j = at(*i);
                 let d = 0.5 * (*i + 1) as f64;
+                if d > next {
+                    return false;
+                }
                 // (Under the screw's head the lug goes beneath it.)
-                d <= skip || (!inside[j] && (d <= own.max(face) || !inside[j + 1]))
+                d <= skip
+                    || (!inside[j] && !inside[j + 3] && (d <= own.max(face) || !inside[j + 1]))
             })
             .count() as f64
     };
+    // Square to the terminal (its rows run square) unless a slant has much more room: a lead
+    // in on the slant needs two bends close together to join the square run beyond it.
+    let score = |k: usize| room(k) * if k % 2 == 0 { 1.0 } else { 0.7 };
+    h.log(&format!(
+        "spade ways: room {:?}",
+        (0..8).map(room).collect::<Vec<_>>()
+    ));
     let best = (0..8)
-        .max_by(|a, b| room(*a).total_cmp(&room(*b)))
+        .max_by(|a, b| score(*a).total_cmp(&score(*b)).then(b.cmp(a)))
         .unwrap_or(0);
     Ok(ways[best])
 }
@@ -1282,6 +1812,11 @@ fn plan_insert(
     // its straight carried on into the terminal.
     GRID_FELL_BACK.with(|f| f.set(false));
     crate::grid::SEARCH_LEFT.with(|l| l.set(crate::grid::SEARCH_BUDGET));
+    ON_GRID.with(|g| g.set(false));
+    ON_PATHWAYS.with(|g| g.set(false));
+    PLACEHOLDER.with(|p| p.set(false));
+    crate::pathways::PLANNING.with(|t| *t.borrow_mut() = tag.to_string());
+    crate::pathways::REPACKED.with(|x| x.borrow_mut().clear());
     let depth = crate::grid::prefs().insert;
     let sec = Section::new(spec);
     let above = cable::insert_min_lead("crimp", &sec);
@@ -1511,9 +2046,14 @@ fn poly_at(p: &[V3], s: f64) -> (V3, usize) {
 /// A lane `offset` from a run: beside it (level, square to it), or `on_top`: on top of it where
 /// it runs level (as a wire coming down from a row of terminals lands on a run), beside it where
 /// it climbs.
-fn lane_along(run: &[V3], offset: f64, run_r: f64, bends: route::Bends, on_top: bool) -> (Vec<V3>, Vec<f64>) {
-    let level_side =
-        |w: &[V3]| unit(sub(w[1], w[0])).and_then(|d| unit(cross(d, [0.0, 0.0, 1.0])));
+fn lane_along(
+    run: &[V3],
+    offset: f64,
+    run_r: f64,
+    bends: route::Bends,
+    on_top: bool,
+) -> (Vec<V3>, Vec<f64>) {
+    let level_side = |w: &[V3]| unit(sub(w[1], w[0])).and_then(|d| unit(cross(d, [0.0, 0.0, 1.0])));
     let horizontal_side = |w: &[V3]| -> Option<V3> {
         let d = unit(sub(w[1], w[0]))?;
         if on_top && d[2].abs() < 0.7 {
@@ -1535,9 +2075,18 @@ fn lane_along(run: &[V3], offset: f64, run_r: f64, bends: route::Bends, on_top: 
             // its foot and top: away from where the run before it was going (or toward where
             // the run after it goes, at the start).
             let flat = |v: V3| unit([v[0], v[1], 0.0]);
-            let before = (k > 0).then(|| unit(sub(segs[k - 1][1], segs[k - 1][0]))).flatten().and_then(flat);
-            let after = segs.get(k + 1).and_then(|n| unit(sub(n[1], n[0]))).and_then(flat);
-            if let Some(o) = before.map(|v| scale(v, -1.0)).or(after.map(|v| scale(v, -1.0))) {
+            let before = (k > 0)
+                .then(|| unit(sub(segs[k - 1][1], segs[k - 1][0])))
+                .flatten()
+                .and_then(flat);
+            let after = segs
+                .get(k + 1)
+                .and_then(|n| unit(sub(n[1], n[0])))
+                .and_then(flat);
+            if let Some(o) = before
+                .map(|v| scale(v, -1.0))
+                .or(after.map(|v| scale(v, -1.0)))
+            {
                 side = o;
             }
         } else if let Some(sd) = horizontal_side(w) {
@@ -1626,7 +2175,15 @@ fn dressed_route(
         }
         let face = add(way[0], scale(out_t, depth));
         let shift = sub(e.at, face);
-        DRESS_DEBUG.with(|d| d.borrow_mut().push(format!("way0 {:?} out {:?} depth {depth:.2} at {:?} shift {:?}", way[0].map(|x| (x * 10.0).round() / 10.0), out_t.map(|x| (x * 100.0).round() / 100.0), e.at.map(|x| (x * 10.0).round() / 10.0), shift.map(|x| (x * 10.0).round() / 10.0))));
+        DRESS_DEBUG.with(|d| {
+            d.borrow_mut().push(format!(
+                "way0 {:?} out {:?} depth {depth:.2} at {:?} shift {:?}",
+                way[0].map(|x| (x * 10.0).round() / 10.0),
+                out_t.map(|x| (x * 100.0).round() / 100.0),
+                e.at.map(|x| (x * 10.0).round() / 10.0),
+                shift.map(|x| (x * 10.0).round() / 10.0)
+            ))
+        });
         let mut pts: Vec<V3> = std::iter::once(e.at)
             .chain(way[1..].iter().map(|p| add(*p, shift)))
             .collect();
@@ -1703,7 +2260,14 @@ fn dressed_route(
     let mut pts = way_a.clone();
     // The trunk wire's own bends at its way out's corners (copied with them); else the usual.
     let way_radii = |n: usize, r: &[f64]| -> Vec<f64> {
-        (0..n).map(|k| r.get(k).copied().filter(|x| *x > 0.0).unwrap_or(bends.radius)).collect()
+        (0..n)
+            .map(|k| {
+                r.get(k)
+                    .copied()
+                    .filter(|x| *x > 0.0)
+                    .unwrap_or(bends.radius)
+            })
+            .collect()
     };
     let mut rs = way_radii(way_a.len(), &ways_r[0]);
     pts.push(pa);
@@ -1810,7 +2374,13 @@ fn plan_insert_inner(
         && pts.len() >= 2
     {
         let bends = spec.bends(&section);
-        let rs: Vec<f64> = if rs.len() == pts.len() { rs.iter().map(|r| if *r > 0.0 { *r } else { bends.radius }).collect() } else { vec![bends.radius; pts.len()] };
+        let rs: Vec<f64> = if rs.len() == pts.len() {
+            rs.iter()
+                .map(|r| if *r > 0.0 { *r } else { bends.radius })
+                .collect()
+        } else {
+            vec![bends.radius; pts.len()]
+        };
         let plan = route::fillet_radii(&pts, &rs);
         if !plan.pieces.is_empty() {
             LAST_CORNERS.with(|c| *c.borrow_mut() = pts.clone());
@@ -2004,7 +2574,9 @@ fn plan_insert_inner(
             let n = trunk.len();
             let carry = |tip: V3, out: Option<V3>, seg: usize, p: V3| -> V3 {
                 let (u, w) = (trunk[seg], trunk[seg + 1]);
-                let (Some(o), Some(d)) = (out, unit(sub(w, u))) else { return p };
+                let (Some(o), Some(d)) = (out, unit(sub(w, u))) else {
+                    return p;
+                };
                 if dot(o, d).abs() < 0.98 {
                     return p;
                 }
@@ -2069,7 +2641,11 @@ fn plan_insert_inner(
                 // trunk's radius less the offset on the inside of the turn, more on the outside.
                 // (A square run: side by side wherever it lies level, on the same side all
                 // along, its climbs offset to match both runs they join.)
-                let square = if bunching { square_lane(&run, offset) } else { None };
+                let square = if bunching {
+                    square_lane(&run, offset)
+                } else {
+                    None
+                };
                 let mut beside = Vec::new();
                 let mut radii = Vec::new();
                 for i in 0..run.len() {
@@ -2132,8 +2708,15 @@ fn plan_insert_inner(
                 // Up out of the lane, across, down into a terminal on top of a block: only as
                 // high as its strip and one bend need (the two bends share the way across), not
                 // a whole lead's height over the block.
-                let lower = |e: &route::End, i: usize, tip: V3, lane: V3, c: Option<V3>| -> (V3, Option<V3>) {
-                    let (Some(o), Some(c0)) = (e.out, c) else { return (tip, c) };
+                let lower = |e: &route::End,
+                             i: usize,
+                             tip: V3,
+                             lane: V3,
+                             c: Option<V3>|
+                 -> (V3, Option<V3>) {
+                    let (Some(o), Some(c0)) = (e.out, c) else {
+                        return (tip, c);
+                    };
                     if !bunching || dot(sub(lane, tip), o) >= -bends.radius {
                         return (tip, c);
                     }
@@ -2201,9 +2784,14 @@ fn plan_insert_inner(
                     // (Tried last first: beside it, beyond it.)
                     // (Never on top of it: wires in a run lie side by side, not stacked.)
                     for (side, off, on_top) in [("far", -offset, false), ("near", offset, false)] {
-                        match dressed_route(&a, &b, &mid, off, trunk_r, &ways, &ways_r, depths, bends, on_top) {
+                        match dressed_route(
+                            &a, &b, &mid, off, trunk_r, &ways, &ways_r, depths, bends, on_top,
+                        ) {
                             Ok(d) => {
-                                h.log(&format!("trunk: dressed ({side} side), {} corners", d.0.len()));
+                                h.log(&format!(
+                                    "trunk: dressed ({side} side), {} corners",
+                                    d.0.len()
+                                ));
                                 tries.push(d);
                             }
                             Err(why) => h.log(&format!("trunk: not dressed ({side} side): {why}")),
@@ -2290,8 +2878,16 @@ fn plan_insert_inner(
                     let rs_full = rs.clone();
                     let rs = if split.len() == rs.len() {
                         let least = (0.6 * section.outside()).max(bends.hard);
-                        let keep = route::radii_keeping_ends(&split, bends.radius, [leads[0] + 0.5, leads[1] + 0.5], least);
-                        rs.iter().zip(&keep).map(|(r, k)| r.min(*k)).collect::<Vec<_>>()
+                        let keep = route::radii_keeping_ends(
+                            &split,
+                            bends.radius,
+                            [leads[0] + 0.5, leads[1] + 0.5],
+                            least,
+                        );
+                        rs.iter()
+                            .zip(&keep)
+                            .map(|(r, k)| r.min(*k))
+                            .collect::<Vec<_>>()
                     } else {
                         rs
                     };
@@ -2307,7 +2903,8 @@ fn plan_insert_inner(
                     if bunching && split.len() == rs_full.len() {
                         let even = route::fillet_radii(&split, &rs_full);
                         let ok = |p: &route::Plan| {
-                            straight(p.pieces.first()) >= leads[0] - 0.25 && straight(p.pieces.last()) >= leads[1] - 0.25
+                            straight(p.pieces.first()) >= leads[0] - 0.25
+                                && straight(p.pieces.last()) >= leads[1] - 0.25
                         };
                         if even.min_radius > plan.min_radius + 0.1 && ok(&even) {
                             plan = even;
@@ -2326,7 +2923,11 @@ fn plan_insert_inner(
                     // bends at the corners copied from its way out.
                     let floor = {
                         let usual = (0.45 * spec.bends(&section).radius).max(bends.hard);
-                        let copied = rs.iter().copied().filter(|r| *r > 0.0).fold(f64::INFINITY, f64::min);
+                        let copied = rs
+                            .iter()
+                            .copied()
+                            .filter(|r| *r > 0.0)
+                            .fold(f64::INFINITY, f64::min);
                         // (A wire laid on another, on the inside of its bend: down to three
                         // quarters of its width, still well round enough to sweep.)
                         usual.min(0.98 * copied).max(0.75 * bends.hard)
@@ -2335,10 +2936,15 @@ fn plan_insert_inner(
                         h.log(&format!(
                             "trunk: can't round it: {:.2} under {floor:.2}; from {:?}",
                             plan.min_radius,
-                            split.iter().take(5).map(|p| p.map(|x| (x * 10.0).round() / 10.0)).collect::<Vec<_>>()
+                            split
+                                .iter()
+                                .take(5)
+                                .map(|p| p.map(|x| (x * 10.0).round() / 10.0))
+                                .collect::<Vec<_>>()
                         ));
                     }
-                    let crosses = !plan.pieces.is_empty() && route::self_crosses(&plan, section.outside());
+                    let crosses =
+                        !plan.pieces.is_empty() && route::self_crosses(&plan, section.outside());
                     if crosses {
                         h.log("trunk: it runs into itself");
                     }
@@ -2428,8 +3034,15 @@ fn plan_insert_inner(
     }
     // (Bunch: not dressed beside the trunk; Bunch lays it on the grid by the others instead.)
     if bunching && KEEP_IF_FALLBACK.with(|f| f.get()) {
-        return Err(Error::unsupported(format!("{KEPT}: not dressed beside the trunk")));
+        return Err(Error::unsupported(format!(
+            "{KEPT}: not dressed beside the trunk"
+        )));
     }
+    // (The best route found that only touches other cables: taken rather than none.)
+    let mut best_effort: Option<(route::Plan, Vec<String>)> = None;
+    // (A pathway route through other wires is the last resort: the grid's least bad first, which
+    // keeps off them where it can.)
+    let mut best_net: Option<(route::Plan, Vec<String>)> = None;
     if vias.is_empty() {
         // Straight out of each end only as far as its strips need (the planner's own margin for
         // rounding isn't needed on the grid).
@@ -2585,6 +3198,10 @@ fn plan_insert_inner(
                         "no route"
                     }
                 ));
+                let net_why = crate::grid::NET_WHY.with(|w| std::mem::take(&mut *w.borrow_mut()));
+                if !net_why.is_empty() {
+                    h.log(&format!("pathways: {net_why}"));
+                }
                 for row in crate::grid::MAP_LOG.with(|l| std::mem::take(&mut *l.borrow_mut())) {
                     h.log(&format!("map {row}"));
                 }
@@ -2599,6 +3216,14 @@ fn plan_insert_inner(
                     // the next size.)
                     if size_i > 0 && size_i + 1 < cube_sizes.len() {
                         size_i += 1;
+                        h.log(&format!("grid: again on cubes x{}", cube_sizes[size_i]));
+                        continue;
+                    }
+                    // (Nothing on the first: on the finest, whose smaller cubes see the way out
+                    // of a terminal in a close row, before the old planner's way.)
+                    if size_i == 0 {
+                        size_i = cube_sizes.len() - 1;
+                        tries = 1;
                         h.log(&format!("grid: again on cubes x{}", cube_sizes[size_i]));
                         continue;
                     }
@@ -2651,7 +3276,10 @@ fn plan_insert_inner(
                     // soldered tab's short strip has always been cut.)
                     let (s0, s1) = (straight(plan.pieces.first()), straight(plan.pieces.last()));
                     let ferrule = crate::grid::prefs().insert.map(|d| d > 0.0);
-                    if plan.pieces.len() > 1 && ((ferrule[0] && s0 < keep[0] - 0.25) || (ferrule[1] && s1 < keep[1] - 0.25)) {
+                    if plan.pieces.len() > 1
+                        && ((ferrule[0] && s0 < keep[0] - 0.25)
+                            || (ferrule[1] && s1 < keep[1] - 0.25))
+                    {
                         h.log(&format!(
                             "grid: its strips would be in a bend: straights {s0:.1}/{s1:.1} of {:.1}/{:.1} mm",
                             keep[0], keep[1]
@@ -2692,6 +3320,12 @@ fn plan_insert_inner(
                     }
                     .hits(&pts, 0.5 * section.outside() + 1.0)?;
                     h.log(&format!("grid: passes through {hits:?}"));
+                    if hits.is_empty() {
+                        ON_GRID.with(|g| g.set(true));
+                        let net = crate::grid::NET_ROUTE
+                            .with(|r| r.borrow().as_ref().is_some_and(|n| n == &points));
+                        ON_PATHWAYS.with(|g| g.set(net));
+                    }
                     if !hits.is_empty() {
                         let at = cable::ProbeSpace {
                             probe: &probe,
@@ -2718,8 +3352,20 @@ fn plan_insert_inner(
                             retry_same_gap = true;
                         }
                     }
+                    // A direct route (or one beside a harness) only when it's square: shorter
+                    // alone is no reason to take one slanting over the parts (and a slanted
+                    // kink is more than SolidCraft's split can cut).
+                    let square = |pl: &route::Plan| {
+                        pl.pieces.iter().all(|p| match p {
+                            route::Piece::Line { a, b } => {
+                                unit(sub(*b, *a)).is_none_or(|d| d.iter().any(|x| x.abs() > 0.999))
+                            }
+                            _ => true,
+                        })
+                    };
                     if hits.is_empty() {
                         if let Some((f, _)) = follow.take()
+                            && square(&f)
                             && worth(&f) <= worth(&plan)
                             && direct.as_ref().is_none_or(|d| worth(&f) <= worth(d))
                         {
@@ -2731,17 +3377,17 @@ fn plan_insert_inner(
                             ));
                             return Ok((f, Vec::new(), leads));
                         }
-                        // A direct route only when it's square and no higher than the grid's:
-                        // shorter alone is no reason to take one slanting over the parts.
-                        let square = |pl: &route::Plan| {
-                            pl.pieces.iter().all(|p| match p {
-                                route::Piece::Line { a, b } => unit(sub(*b, *a)).is_none_or(|d| d.iter().any(|x| x.abs() > 0.999)),
-                                _ => true,
-                            })
+                        let top = |pl: &route::Plan| {
+                            pl.pieces
+                                .iter()
+                                .map(|p| p.at(0.5).0[2].max(p.at(0.0).0[2]))
+                                .fold(f64::MIN, f64::max)
                         };
-                        let top = |pl: &route::Plan| pl.pieces.iter().map(|p| p.at(0.5).0[2].max(p.at(0.0).0[2])).fold(f64::MIN, f64::max);
                         if let Some(d) = direct.take() {
-                            if worth(&d) <= worth(&plan) && square(&d) && top(&d) <= top(&plan) + 1.0 {
+                            if worth(&d) <= worth(&plan)
+                                && square(&d)
+                                && top(&d) <= top(&plan) + 1.0
+                            {
                                 h.log(&format!(
                                     "direct: {:.0} mm (worth {:.0}; the grid's {:.0})",
                                     d.length,
@@ -2755,13 +3401,22 @@ fn plan_insert_inner(
                         return Ok((plan, Vec::new(), leads));
                     }
                     cables_only = hits.iter().all(|x| probe.is_cable(x));
+                    let is_net = crate::grid::NET_ROUTE
+                        .with(|r| r.borrow().as_ref().is_some_and(|n| n == &points));
+                    let slot = if is_net { &mut best_net } else { &mut best_effort };
+                    if cables_only && slot.as_ref().is_none_or(|(_, hs)| hits.len() < hs.len()) {
+                        *slot = Some((plan.clone(), hits.clone()));
+                    }
                 }
                 if retry_same_gap {
                     continue;
                 }
                 if unroundable == n_candidates && size_i + 1 < cube_sizes.len() {
                     size_i += 1;
-                    h.log(&format!("grid: none could be rounded: again on cubes x{}", cube_sizes[size_i]));
+                    h.log(&format!(
+                        "grid: none could be rounded: again on cubes x{}",
+                        cube_sizes[size_i]
+                    ));
                     continue;
                 }
                 if !cables_only {
@@ -2795,18 +3450,36 @@ fn plan_insert_inner(
         (None, Some((f, _))) => return Ok((f, Vec::new(), leads)),
         _ => {}
     }
-    // (The old planner's way: the grid found nothing it could use.)
+    // Nothing found that meets nothing: the best grid route that only touches other cables
+    // (they share a lane for a stretch), rather than a way through the air over everything.
     GRID_FELL_BACK.with(|f| f.set(true));
-    let (plan, hits) = route::plan_via(
-        a,
-        b,
-        &vias,
-        bends,
-        section.outside(),
-        [lead(&a, 0), lead(&b, 1)],
-        &mut |pts| probe.hits(h, pts),
-    )?;
-    Ok((plan, hits, leads))
+    if let Some((plan, hits)) = best_effort.or(best_net) {
+        h.log(&format!("grid: kept its best route, touching {hits:?}"));
+        ON_GRID.with(|g| g.set(true));
+        return Ok((plan, hits, leads));
+    }
+    // None at all: a short placeholder straight between its ends, for the person to route (drag
+    // its route, or pick faces to Run along), not a guess through the air.
+    let _ = (&vias, &lead);
+    let out_tip = |e: &route::End, i: usize| e.out.map_or(e.at, |o| add(e.at, scale(o, leads[i])));
+    let corners = vec![a.at, out_tip(&a, 0), out_tip(&b, 1), b.at];
+    let radii = route::radii_keeping_ends(
+        &corners,
+        bends.radius,
+        [leads[0] + 0.5, leads[1] + 0.5],
+        bends.hard,
+    );
+    let plan = route::fillet_radii(&corners, &radii);
+    h.log("grid: no route found: a straight placeholder between its ends, to route by hand");
+    PLACEHOLDER.with(|p| p.set(true));
+    Ok((plan, Vec::new(), leads))
+}
+
+thread_local! {
+    /// The route just planned follows the pathways (the ducts).
+    pub static ON_PATHWAYS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The route just planned is a placeholder (no way found): the reply says so.
+    pub static PLACEHOLDER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Each end's straight lead as drawn, mm, and whether it was set by hand: set (at least the
@@ -2856,7 +3529,16 @@ fn lay(
     let bend = spec.bends(&section).radius;
     let (leads, explicit) = lead_lengths(spec, leads)?;
     let spacing = (3.0 * bend).max(plan.length / 8.0);
-    let (sketch, picks, fixed) = cable::draw_route(h, &name, plan, leads, explicit, spacing, bend, section.outside() / 2.0)?;
+    let (sketch, picks, fixed) = cable::draw_route(
+        h,
+        &name,
+        plan,
+        leads,
+        explicit,
+        spacing,
+        bend,
+        section.outside() / 2.0,
+    )?;
     let mut built = cable::build(
         h,
         spec,
@@ -2879,6 +3561,70 @@ fn lay(
     Ok((built, sketch, name))
 }
 
+thread_local! {
+    /// The route just planned was found on the grid (not by the fallback planner).
+    pub static ON_GRID: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// How a planned route is laid, for the reply (and tests): which planner found it, its length,
+/// how high it climbs over its higher end, and how much of it runs in wire ducts.
+fn route_stats(plan: &route::Plan) -> Value {
+    let mut pts: Vec<V3> = Vec::new();
+    for p in &plan.pieces {
+        for k in 0..20 {
+            pts.push(p.at(k as f64 / 20.0).0);
+        }
+    }
+    if let Some(p) = plan.pieces.last() {
+        pts.push(p.at(1.0).0);
+    }
+    if pts.len() < 2 {
+        return Value::Null;
+    }
+    let ducts = cable::CHANNELS_SEEN.with(|c| c.borrow().clone());
+    let in_duct = |p: V3| {
+        ducts
+            .iter()
+            .any(|(l, h)| (0..3).all(|k| p[k] > l[k] && p[k] < h[k]))
+    };
+    let (mut length, mut ducted) = (0.0, 0.0);
+    for w in pts.windows(2) {
+        let d = dist(w[0], w[1]);
+        length += d;
+        if in_duct(w[0]) && in_duct(w[1]) {
+            ducted += d;
+        }
+    }
+    let top = pts.iter().map(|p| p[2]).fold(f64::NEG_INFINITY, f64::max);
+    let ends = pts[0][2].max(pts[pts.len() - 1][2]);
+    let r1 = |x: f64| (x * 10.0).round() / 10.0;
+    // (For grading a wired panel: the route as a polyline, lines by their ends and arcs by a few
+    // points, and the ducts it was planned among.)
+    let mut line: Vec<V3> = Vec::new();
+    for p in &plan.pieces {
+        let n = match p {
+            route::Piece::Line { .. } => 1,
+            route::Piece::Arc { .. } => 6,
+        };
+        for k in 0..=n {
+            let q = p.at(k as f64 / n as f64).0;
+            if line.last().is_none_or(|l| dist(*l, q) > 0.05) {
+                line.push(q);
+            }
+        }
+    }
+    let r1v = |p: &V3| [r1(p[0]), r1(p[1]), r1(p[2])];
+    json!({
+        "pts": line.iter().map(r1v).collect::<Vec<_>>(),
+        "ducts": ducts.iter().map(|(l, h)| [r1v(l), r1v(h)]).collect::<Vec<_>>(),
+        "planner": if PLACEHOLDER.with(|p| p.get()) { "placeholder" } else if ON_PATHWAYS.with(|g| g.get()) { "pathways" } else if ON_GRID.with(|g| g.get()) { "grid" } else { "direct" },
+        "length_mm": r1(length),
+        "rise_mm": r1((top - ends).max(0.0)),
+        "in_ducts_mm": r1(ducted),
+        "in_ducts": ducted > 0.0,
+    })
+}
+
 fn summarise(
     mut summary: Value,
     sketch: u64,
@@ -2887,6 +3633,12 @@ fn summarise(
     hits: &[String],
 ) -> Value {
     summary["route_sketch"] = json!({"id": sketch, "name": name, "pieces": plan.pieces.len()});
+    summary["routing"] = route_stats(plan);
+    if PLACEHOLDER.with(|p| p.get())
+        && let Some(n) = summary["notes"].as_array_mut()
+    {
+        n.push(json!("no route found: it's a straight placeholder between its ends. Show its route sketch and drag it, or pick faces to Run along and apply it again"));
+    }
     summary["min_bend_mm"] = json!((plan.min_radius.min(1e9) * 1000.0).round() / 1000.0);
     if !hits.is_empty() {
         if let Some(n) = summary["notes"].as_array_mut() {
@@ -2988,12 +3740,13 @@ pub fn rebuild(
         // A crimped end's ferrule goes on into its terminal (see `cable::insert_depth`).
         let sec = Section::new(spec);
         let mut prefs = crate::grid::prefs();
-        prefs.insert = [0, 1].map(|k| {
-            saved
-                .in_place
-                .get(["a", "b"][k])
-                .map_or(0.0, |st| cable::insert_depth(st, &sec))
-        });
+        let ends = route.ends.clone().unwrap_or_else(|| rec.ends.clone());
+        for k in 0..2 {
+            prefs.insert[k] = match saved.in_place.get(["a", "b"][k]) {
+                Some(st) => cable::insert_depth_at(h, st, &sec, ends.get(k))?,
+                None => 0.0,
+            };
+        }
         crate::grid::set_prefs(prefs);
     }
     // Ends finished in place on a jacketed cable: only the insulation's strip runs straight out
@@ -3042,7 +3795,10 @@ pub fn rebuild(
             other => other,
         })?;
         if KEEP_IF_FALLBACK.with(|f| f.get()) && GRID_FELL_BACK.with(|f| f.get()) {
-            return Err(Error::unsupported(format!("{KEPT} {} couldn't be laid on the grid", rec.tag)));
+            return Err(Error::unsupported(format!(
+                "{KEPT} {} couldn't be laid on the grid",
+                rec.tag
+            )));
         }
         Some((plan, hits, fix, ends, lay_picks, length))
     } else {
@@ -3126,6 +3882,7 @@ pub fn rebuild(
         }
     };
     built.record.component = rec.component;
+    built.record.bunched = rec.bunched;
     if planned.is_none() {
         built.record.kind = rec.kind.clone();
         built.record.ends = rec.ends.clone();
@@ -3378,8 +4135,19 @@ mod tests {
             at: [110.0, 0.0, 10.0],
             out: up,
         };
-        let (pts, _) =
-            dressed_route(&a, &b, &mid, 2.0, 2.0, &ways, &[Vec::new(), Vec::new()], [0.0, 0.0], bends, false).expect("dressed");
+        let (pts, _) = dressed_route(
+            &a,
+            &b,
+            &mid,
+            2.0,
+            2.0,
+            &ways,
+            &[Vec::new(), Vec::new()],
+            [0.0, 0.0],
+            bends,
+            false,
+        )
+        .expect("dressed");
         assert!(
             dressed_route(
                 &route::End {
@@ -3426,8 +4194,19 @@ mod tests {
             at: [50.0, 0.0, 10.0],
             out: up,
         };
-        let (pts, _) =
-            dressed_route(&c, &b, &mid, 2.0, 2.0, &ways, &[Vec::new(), Vec::new()], [0.0, 0.0], bends, false).expect("combed");
+        let (pts, _) = dressed_route(
+            &c,
+            &b,
+            &mid,
+            2.0,
+            2.0,
+            &ways,
+            &[Vec::new(), Vec::new()],
+            [0.0, 0.0],
+            bends,
+            false,
+        )
+        .expect("combed");
         let want = [
             [50.0, 0.0, 10.0],
             [50.0, 0.0, 14.0],
@@ -3514,7 +4293,13 @@ pub fn bunch(h: &mut dyn Host, p: &Value) -> Result<Value> {
     // A dress made round them as they were won't fit them laid again: taken down first (Dress
     // them again after).
     let undressed = crate::dress::remove_dress_over(h, &tags)?;
-    let out = bunch_tags(h, tags, 0.4, 0.0)?;
+    let out = bunch_tags(h, tags.clone(), 0.4, 0.0)?;
+    // (They're a harness now: later wires going their way join them.)
+    let mut doc = Document::load(h)?;
+    for c in doc.cables.iter_mut().filter(|c| tags.contains(&c.tag)) {
+        c.bunched = true;
+    }
+    doc.save(h)?;
     let mut reply = json!({"bunched": out.done});
     if !undressed.is_empty() {
         reply["undressed"] = json!(undressed);
@@ -3727,10 +4512,18 @@ fn bunch_tags(
             let next_to = tags[1..k]
                 .iter()
                 .rev()
-                .find(|t| slots.get(*t).copied().unwrap_or(0.0).signum() == side && done.iter().any(|d: &Value| d["cable"] == json!(t) && d.get("kept").is_none()))
+                .find(|t| {
+                    slots.get(*t).copied().unwrap_or(0.0).signum() == side
+                        && done
+                            .iter()
+                            .any(|d: &Value| d["cable"] == json!(t) && d.get("kept").is_none())
+                })
                 .cloned()
                 .unwrap_or_else(|| tags[0].clone());
-            h.log(&format!("bunch: {tag} (place {:+}) beside {next_to}", slots.get(tag).copied().unwrap_or(0.0)));
+            h.log(&format!(
+                "bunch: {tag} (place {:+}) beside {next_to}",
+                slots.get(tag).copied().unwrap_or(0.0)
+            ));
             let laid: Vec<String> = vec![next_to];
             crate::grid::set_prefs(crate::grid::Prefs {
                 ignore: tags[k + 1..].to_vec(),
@@ -3739,7 +4532,10 @@ fn bunch_tags(
                 ..Default::default()
             });
             KEEP_IF_FALLBACK.with(|f| f.set(true));
-            let again = edit(h, &json!({"cable": [{"type": "body", "name": body}], "replan": true}));
+            let again = edit(
+                h,
+                &json!({"cable": [{"type": "body", "name": body}], "replan": true}),
+            );
             KEEP_IF_FALLBACK.with(|f| f.set(false));
             kept = matches!(&again, Err(Error::Unsupported(r)) if r.contains(KEPT));
             if !kept {
@@ -3755,7 +4551,9 @@ fn bunch_tags(
                 json!({})
             }
             Err(_) if kept => {
-                h.log(&format!("bunch: {tag} left as it was (no way to lay it with the others)"));
+                h.log(&format!(
+                    "bunch: {tag} left as it was (no way to lay it with the others)"
+                ));
                 done.push(json!({"cable": tag, "kept": true}));
                 json!({})
             }
@@ -3774,23 +4572,47 @@ fn bunch_tags(
                 let pts = crate::dress::route_points(h, &rec)?;
                 // (As planned, when the drawing still follows it: every point of it near the
                 // corners' polyline, within the widest bend's cut.)
-                let widest = rec.corner_r.iter().copied().fold(0.0, f64::max).max(trunk_bend_of(&rec));
+                let widest = rec
+                    .corner_r
+                    .iter()
+                    .copied()
+                    .fold(0.0, f64::max)
+                    .max(trunk_bend_of(&rec));
                 let follows = rec.corners.len() >= 2
                     && pts.iter().step_by(2).all(|p| {
-                        rec.corners.windows(2).any(|w| crate::geom::dist_to_segment(*p, w[0], w[1]) < 0.45 * widest + 1.0)
+                        rec.corners.windows(2).any(|w| {
+                            crate::geom::dist_to_segment(*p, w[0], w[1]) < 0.45 * widest + 1.0
+                        })
                     })
-                    && rec.corners.first().zip(pts.first()).is_some_and(|(a, b)| dist(*a, *b) < 1.0)
-                    && rec.corners.last().zip(pts.last()).is_some_and(|(a, b)| dist(*a, *b) < 1.0);
+                    && rec
+                        .corners
+                        .first()
+                        .zip(pts.first())
+                        .is_some_and(|(a, b)| dist(*a, *b) < 1.0)
+                    && rec
+                        .corners
+                        .last()
+                        .zip(pts.last())
+                        .is_some_and(|(a, b)| dist(*a, *b) < 1.0);
                 if follows {
                     (rec.corners.clone(), rec.corner_r.clone())
                 } else {
                     match crate::dress::run_corners(&pts, 0.0) {
-                        Some((c, r)) if c.len() >= 2 && c.iter().all(|q| pts.iter().any(|p| dist(*p, *q) < 3.0 * widest)) => (square_up(&c), r),
+                        Some((c, r))
+                            if c.len() >= 2
+                                && c.iter()
+                                    .all(|q| pts.iter().any(|p| dist(*p, *q) < 3.0 * widest)) =>
+                        {
+                            (square_up(&c), r)
+                        }
                         _ => (route::simplify(&pts, 0.4), Vec::new()),
                     }
                 }
             } else {
-                (LAST_CORNERS.with(|c| c.borrow().clone()), LAST_CORNER_R.with(|c| c.borrow().clone()))
+                (
+                    LAST_CORNERS.with(|c| c.borrow().clone()),
+                    LAST_CORNER_R.with(|c| c.borrow().clone()),
+                )
             };
             // Its run, which the others lie beside, and its ways out of its terminals to it (for
             // the others to copy: every wire into a row of terminals with the same bends). Where it
@@ -3843,14 +4665,23 @@ fn bunch_tags(
                     trunk.push(bp);
                     trunk.dedup_by(|x, y| dist(*x, *y) < 1e-6);
                     let sec = Section::new(&rec.spec);
-                    let depth = [0, 1].map(|k| {
-                        rec.strip
-                            .in_place
-                            .get(["a", "b"][k])
-                            .map_or(0.0, |st| cable::insert_depth(st, &sec))
-                    });
-                    let r1 = |v: &[V3]| v.iter().map(|p| p.map(|x| (x * 10.0).round() / 10.0)).collect::<Vec<_>>();
-                    h.log(&format!("bunch: corners {:?}; ways out {:?} / {:?}", r1(&full), r1(&a_way), r1(&b_way)));
+                    let mut depth = [0.0; 2];
+                    for k in 0..2 {
+                        if let Some(st) = rec.strip.in_place.get(["a", "b"][k]) {
+                            depth[k] = cable::insert_depth_at(h, st, &sec, rec.ends.get(k))?;
+                        }
+                    }
+                    let r1 = |v: &[V3]| {
+                        v.iter()
+                            .map(|p| p.map(|x| (x * 10.0).round() / 10.0))
+                            .collect::<Vec<_>>()
+                    };
+                    h.log(&format!(
+                        "bunch: corners {:?}; ways out {:?} / {:?}",
+                        r1(&full),
+                        r1(&a_way),
+                        r1(&b_way)
+                    ));
                     // (The corners' radii, where the corners are the trunk's own; else the
                     // wire's usual bends.)
                     let radii_of = |way: &[V3], from_end: bool| -> Vec<f64> {
@@ -3858,13 +4689,21 @@ fn bunch_tags(
                             return Vec::new();
                         }
                         let src: Vec<(V3, f64)> = if from_end {
-                            full.iter().rev().copied().zip(full_r.iter().rev().copied()).collect()
+                            full.iter()
+                                .rev()
+                                .copied()
+                                .zip(full_r.iter().rev().copied())
+                                .collect()
                         } else {
                             full.iter().copied().zip(full_r.iter().copied()).collect()
                         };
                         way.iter()
                             .enumerate()
-                            .map(|(k, p)| src.get(k).filter(|(q, _)| dist(*q, *p) < 1e-6).map_or(0.0, |x| x.1))
+                            .map(|(k, p)| {
+                                src.get(k)
+                                    .filter(|(q, _)| dist(*q, *p) < 1e-6)
+                                    .map_or(0.0, |x| x.1)
+                            })
                             .collect()
                     };
                     let a_r = radii_of(&a_way, false);
@@ -3900,19 +4739,27 @@ fn bunch_tags(
                 let side_of = |p: V3| -> f64 {
                     let (s_at, _) = poly_project(&trunk, p);
                     let (q, seg) = poly_at(&trunk, s_at);
-                    let dir = unit(sub(trunk[(seg + 1).min(trunk.len() - 1)], trunk[seg])).unwrap_or([1.0, 0.0, 0.0]);
+                    let dir = unit(sub(trunk[(seg + 1).min(trunk.len() - 1)], trunk[seg]))
+                        .unwrap_or([1.0, 0.0, 0.0]);
                     let left = cross(dir, [0.0, 0.0, 1.0]);
                     dot(sub(p, q), left)
                 };
                 let mut n = [0.0f64; 2];
                 for t in &tags[1..] {
-                    let pts: Vec<V3> = doc.cables.iter().find(|c| &c.tag == t).map(|c| c.ends.iter().filter_map(|e| v3(e.get("point"))).collect()).unwrap_or_default();
+                    let pts: Vec<V3> = doc
+                        .cables
+                        .iter()
+                        .find(|c| &c.tag == t)
+                        .map(|c| c.ends.iter().filter_map(|e| v3(e.get("point"))).collect())
+                        .unwrap_or_default();
                     let lean: f64 = pts.iter().map(|p| side_of(*p)).sum();
                     n[(lean < 0.0) as usize] += 1.0;
                 }
                 let mut probe = cable::part_probe(h, "", &trunk)?.without_cables(&tags);
                 let mut clear = |h: &mut dyn Host, off: f64, rad: f64| -> Result<bool> {
-                    let Some(lane) = square_lane(&trunk, off) else { return Ok(true) };
+                    let Some(lane) = square_lane(&trunk, off) else {
+                        return Ok(true);
+                    };
                     let plan = route::fillet_radii(&lane, &vec![bend; lane.len()]);
                     if plan.pieces.is_empty() {
                         return Ok(true);
@@ -3931,7 +4778,10 @@ fn bunch_tags(
                     let other = n[1 - i];
                     for j in 1..=(n[i] as usize + 3) {
                         let d = -sgn * pitch * j as f64;
-                        if clear(h, d, r)? && clear(h, d + sgn * pitch * n[i], outer)? && (other == 0.0 || clear(h, d - sgn * pitch * other, r_f)?) {
+                        if clear(h, d, r)?
+                            && clear(h, d + sgn * pitch * n[i], outer)?
+                            && (other == 0.0 || clear(h, d - sgn * pitch * other, r_f)?)
+                        {
                             shift = d;
                             break;
                         }
@@ -3949,7 +4799,10 @@ fn bunch_tags(
                         let n = w.len();
                         for j in (0..n).rev() {
                             w[j] = add(w[j], v);
-                            if j == 0 || unit(sub(way[j], way[j - 1])).is_some_and(|e| dot(e, vu).abs() > 0.999) {
+                            if j == 0
+                                || unit(sub(way[j], way[j - 1]))
+                                    .is_some_and(|e| dot(e, vu).abs() > 0.999)
+                            {
                                 break;
                             }
                         }
@@ -3963,15 +4816,31 @@ fn bunch_tags(
                     corners.extend(moved[1..moved.len() - 1].iter().copied());
                     corners.extend(b_way.iter().rev().copied());
                     corners.dedup_by(|x, y| dist(*x, *y) < 1e-6);
-                    let radii = if full_r.len() == corners.len() { full_r.clone() } else { Vec::new() };
-                    h.log(&format!("bunch: trunk {tag} moved {shift:+.1} mm over to make room beside it"));
-                    crate::grid::set_prefs(crate::grid::Prefs { exact: Some((corners.clone(), radii)), ..Default::default() });
-                    let relaid = edit(h, &json!({"cable": [{"type": "body", "name": body}], "replan": true}));
+                    let radii = if full_r.len() == corners.len() {
+                        full_r.clone()
+                    } else {
+                        Vec::new()
+                    };
+                    h.log(&format!(
+                        "bunch: trunk {tag} moved {shift:+.1} mm over to make room beside it"
+                    ));
+                    crate::grid::set_prefs(crate::grid::Prefs {
+                        exact: Some((corners.clone(), radii)),
+                        ..Default::default()
+                    });
+                    let relaid = edit(
+                        h,
+                        &json!({"cable": [{"type": "body", "name": body}], "replan": true}),
+                    );
                     crate::grid::set_prefs(Default::default());
                     match relaid {
                         Ok(_) => {
                             trunk = moved;
-                            dress = Some(crate::grid::Dress { approach: [a_way, b_way], approach_r: d.approach_r.clone(), depth: d.depth });
+                            dress = Some(crate::grid::Dress {
+                                approach: [a_way, b_way],
+                                approach_r: d.approach_r.clone(),
+                                depth: d.depth,
+                            });
                             if let Some(last) = done.last_mut() {
                                 last["moved_mm"] = json!((shift * 10.0).round() / 10.0);
                             }
@@ -3984,7 +4853,10 @@ fn bunch_tags(
             // on its side (so none crosses another to its place).
             let mut rest: Vec<String> = tags[1..].to_vec();
             rest.sort_by(|x, y| {
-                let (sx, sy) = (slots.get(x).copied().unwrap_or(0.0), slots.get(y).copied().unwrap_or(0.0));
+                let (sx, sy) = (
+                    slots.get(x).copied().unwrap_or(0.0),
+                    slots.get(y).copied().unwrap_or(0.0),
+                );
                 sx.abs().total_cmp(&sy.abs())
             });
             tags.truncate(1);
@@ -4018,7 +4890,9 @@ fn square_up(pts: &[V3]) -> Vec<V3> {
         if len < 1e-9 {
             continue;
         }
-        let Some(k) = (0..3).max_by(|a, b| d[*a].abs().total_cmp(&d[*b].abs())) else { continue };
+        let Some(k) = (0..3).max_by(|a, b| d[*a].abs().total_cmp(&d[*b].abs())) else {
+            continue;
+        };
         if d[k].abs() / len > 0.995 {
             let at = out[i];
             for j in 0..3 {
@@ -4044,7 +4918,10 @@ fn square_lane(run: &[V3], offset: f64) -> Option<Vec<V3>> {
     if n < 2 {
         return None;
     }
-    let dirs: Vec<V3> = run.windows(2).map(|w| unit(sub(w[1], w[0]))).collect::<Option<Vec<_>>>()?;
+    let dirs: Vec<V3> = run
+        .windows(2)
+        .map(|w| unit(sub(w[1], w[0])))
+        .collect::<Option<Vec<_>>>()?;
     let axis = |d: V3| (0..3).find(|k| d[*k].abs() > 0.999);
     if dirs.iter().any(|d| axis(*d).is_none()) {
         return None;
@@ -4178,21 +5055,68 @@ mod bunch_lane_tests {
     /// where it lies level (never stacked on it), each stretch parallel to the run's.
     #[test]
     fn a_square_lane_keeps_beside_the_run_over_a_climb() {
-        let run = vec![[-36.0, 81.0, 5.0], [-36.0, 49.0, 5.0], [42.0, 49.0, 5.0], [42.0, 49.0, 39.0], [42.0, -68.0, 39.0]];
+        let run = vec![
+            [-36.0, 81.0, 5.0],
+            [-36.0, 49.0, 5.0],
+            [42.0, 49.0, 5.0],
+            [42.0, 49.0, 39.0],
+            [42.0, -68.0, 39.0],
+        ];
         let lane = square_lane(&run, 4.0).unwrap();
         assert_eq!(lane.len(), run.len());
         for (k, w) in lane.windows(2).enumerate() {
             let d = sub(w[1], w[0]);
             let r = sub(run[k + 1], run[k]);
             // Parallel to the run's stretch.
-            assert!(norm(cross(d, r)) < 1e-6 * norm(r) * norm(d) + 1e-9, "{k}: {w:?} vs {:?}", &run[k..k + 2]);
+            assert!(
+                norm(cross(d, r)) < 1e-6 * norm(r) * norm(d) + 1e-9,
+                "{k}: {w:?} vs {:?}",
+                &run[k..k + 2]
+            );
             // At the run's height where it's level.
             if r[2].abs() < 1e-9 {
-                assert!((w[0][2] - run[k][2]).abs() < 1e-9 && (w[1][2] - run[k + 1][2]).abs() < 1e-9, "{k}");
+                assert!(
+                    (w[0][2] - run[k][2]).abs() < 1e-9 && (w[1][2] - run[k + 1][2]).abs() < 1e-9,
+                    "{k}"
+                );
             }
         }
         // Along the floor on the right (-Y, going +X); across the top on the right (-X, going -Y).
-        assert!((lane[1][1] - 45.0).abs() < 1e-9 && (lane[2][1] - 45.0).abs() < 1e-9, "{lane:?}");
+        assert!(
+            (lane[1][1] - 45.0).abs() < 1e-9 && (lane[2][1] - 45.0).abs() < 1e-9,
+            "{lane:?}"
+        );
         assert!((lane[4][0] - 38.0).abs() < 1e-9, "{lane:?}");
+    }
+}
+
+#[cfg(test)]
+mod conductor_pick_tests {
+    use super::conductor_picks;
+    use serde_json::json;
+
+    #[test]
+    fn one_end_then_a_terminal_per_conductor() {
+        let p = json!({"ends": ["A", "t1", "t2", "t3"]});
+        let q = conductor_picks(&p, 3).unwrap();
+        assert_eq!(q["ends"], json!(["A"]));
+        assert_eq!(q["b_conductor_1"], json!(["t1"]));
+        assert_eq!(q["b_conductor_3"], json!(["t3"]));
+        assert!(q.get("a_conductor_1").is_none());
+    }
+
+    #[test]
+    fn a_terminal_per_conductor_at_both_ends() {
+        let q = conductor_picks(&json!({"ends": ["a1", "a2", "b1", "b2"]}), 2).unwrap();
+        assert_eq!(q["ends"], json!([]));
+        assert_eq!(q["a_conductor_2"], json!(["a2"]));
+        assert_eq!(q["b_conductor_1"], json!(["b1"]));
+    }
+
+    #[test]
+    fn two_ends_as_before_and_other_counts_refused() {
+        let p = json!({"ends": ["a", "b"]});
+        assert_eq!(conductor_picks(&p, 3).unwrap(), p);
+        assert!(conductor_picks(&json!({"ends": ["a", "b", "c"]}), 3).is_err());
     }
 }

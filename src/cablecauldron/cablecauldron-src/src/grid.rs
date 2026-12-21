@@ -29,6 +29,22 @@ pub trait Space {
     fn attract(&self) -> Vec<(Vec<V3>, f64)> {
         Vec::new()
     }
+    /// Wire ducts and cable trays (their boxes): wires are laid in them where they can be.
+    fn channels(&self) -> Vec<(V3, V3)> {
+        Vec::new()
+    }
+    /// [`Space::lanes`], each with its cable's tag.
+    fn named_lanes(&self) -> Vec<(String, Vec<V3>, f64)> {
+        self.lanes()
+            .into_iter()
+            .enumerate()
+            .map(|(i, (p, r))| (format!("#{i}"), p, r))
+            .collect()
+    }
+    /// Cables that stay where they are (harnesses: their dress would be left behind).
+    fn fixed(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// One end: where it is, and the way the cable leaves it (None: any way).
@@ -139,6 +155,7 @@ fn occupancy(g: &Grid, space: &mut dyn Space, ta: V3, tb: V3) -> Result<Vec<bool
 fn crossings(
     g: &Grid,
     cells: &[usize],
+    at: &[V3],
     ta: V3,
     tb: V3,
     r_self: f64,
@@ -150,8 +167,8 @@ fn crossings(
     let by_tip = 0.5 * g.cell;
     let mut pts: Vec<V3> = Vec::new();
     let mut owner: Vec<usize> = Vec::new();
-    for w in cells.windows(2) {
-        let (p, q) = (g.pos(g.cell_of(w[0])), g.pos(g.cell_of(w[1])));
+    for (i, w) in cells.windows(2).enumerate() {
+        let (p, q) = (at[i], at[i + 1]);
         let along = sub(q, p);
         let axis = (0..3)
             .max_by(|a, b| along[*a].abs().total_cmp(&along[*b].abs()))
@@ -187,6 +204,101 @@ fn crossings(
     out.sort_unstable();
     out.dedup();
     Ok(out)
+}
+
+/// A route found on the grid as its corners (indices into `cells`: the first, each turn, the
+/// last) and where each is, with each crossing of a duct wall moved along the wall onto its slot
+/// (`shift`, by the cube it crosses at): the corners at both ends of the run through the wall
+/// move with it, and so does each next corner until a run along the shift's own axis takes it
+/// up (the route stays square). A crossing that can't move so (its run is a tip's own lead) is
+/// left where it is. Then every cube's place along the route (between its corners).
+fn shifted(
+    g: &Grid,
+    cells: &[usize],
+    dirs: &[usize],
+    shift: &std::collections::HashMap<usize, V3>,
+) -> (Vec<usize>, Vec<V3>, Vec<V3>) {
+    if cells.len() < 2 {
+        let p: Vec<V3> = cells.iter().map(|c| g.pos(g.cell_of(*c))).collect();
+        return ((0..cells.len()).collect(), p.clone(), p);
+    }
+    let mut ci = vec![0usize];
+    for k in 1..cells.len() {
+        if dirs[k] != dirs[k - 1] {
+            ci.push(k - 1);
+        }
+    }
+    if *ci.last().expect("ci") != cells.len() - 1 {
+        ci.push(cells.len() - 1);
+    }
+    let mut cp: Vec<V3> = ci.iter().map(|i| g.pos(g.cell_of(cells[*i]))).collect();
+    let mut done = std::collections::HashSet::new();
+    for (k, c) in cells.iter().enumerate() {
+        let Some(s) = shift.get(c) else { continue };
+        // (One shift for each run through a wall.)
+        let leg = ci
+            .iter()
+            .rposition(|x| *x <= k)
+            .unwrap_or(0)
+            .min(ci.len() - 2);
+        if !done.insert(leg) {
+            continue;
+        }
+        let ax = (0..3)
+            .max_by(|a, b| s[*a].abs().total_cmp(&s[*b].abs()))
+            .unwrap_or(0);
+        if s[ax].abs() < 1e-9 {
+            continue;
+        }
+        let mut moved = cp.clone();
+        let along = |p: V3, q: V3| (0..3).all(|j| j == ax || (q[j] - p[j]).abs() < 1e-6);
+        let mut ok = true;
+        // Back from the run's start, then on from its end, until a run along `ax` takes it up.
+        let mut a = leg;
+        loop {
+            if a == 0 {
+                ok = false;
+                break;
+            }
+            moved[a][ax] += s[ax];
+            if along(cp[a - 1], cp[a]) {
+                break;
+            }
+            a -= 1;
+        }
+        let mut b = leg + 1;
+        while ok {
+            if b == ci.len() - 1 {
+                ok = false;
+                break;
+            }
+            moved[b][ax] += s[ax];
+            if along(cp[b], cp[b + 1]) {
+                break;
+            }
+            b += 1;
+        }
+        if ok {
+            cp = moved;
+        }
+    }
+    // Each cube's place: on its run, between the run's corners.
+    let mut at = Vec::with_capacity(cells.len());
+    for k in 0..cells.len() {
+        let leg = ci
+            .iter()
+            .rposition(|x| *x <= k)
+            .unwrap_or(0)
+            .min(ci.len() - 2);
+        let (i0, i1) = (ci[leg], ci[leg + 1]);
+        let t = if i1 > i0 {
+            (k - i0) as f64 / (i1 - i0) as f64
+        } else {
+            0.0
+        };
+        at.push(crate::geom::lerp(cp[leg], cp[leg + 1], t));
+    }
+    (ci, cp, at)
 }
 
 fn dir_vec(d: usize) -> V3 {
@@ -263,11 +375,35 @@ pub struct Weights {
     pub own: f64,
     /// Through a short gap between two parts (between two terminal blocks in a row).
     pub slot: f64,
+    /// In a wire duct or cable tray.
+    pub duct: f64,
+    /// Off the ducts, away from its ends, where there are ducts to run in: times this.
+    pub off_duct: f64,
+    /// Over or under another cable (crossing it): this many cubes' length more a cube, so a
+    /// route goes round other cables on the panel where it can, not across them.
+    pub cross: f64,
+    /// By where another cable goes into its terminal (over it, or beside it on the way in):
+    /// this many more a cube, so a route doesn't run across other wires' terminations.
+    pub stub: f64,
 }
 
 impl Default for Weights {
     fn default() -> Self {
-        Weights { floor: 0.5, wall_low: 0.6, wall_up: 1.6, top: 1.0, near: 2.2, air: 2.0, height: 0.02, own: 3.0, slot: 6.0 }
+        Weights {
+            floor: 0.5,
+            wall_low: 0.6,
+            wall_up: 1.6,
+            top: 1.0,
+            near: 2.2,
+            air: 2.0,
+            height: 0.02,
+            own: 3.0,
+            slot: 6.0,
+            duct: 0.25,
+            off_duct: 2.5,
+            cross: 1.5,
+            stub: 4.0,
+        }
     }
 }
 
@@ -280,7 +416,12 @@ pub fn tune(t: &str) {
     let mut w = Weights::default();
     for kv in t.split(',') {
         let mut it = kv.splitn(2, '=');
-        let (Some(k), Some(v)) = (it.next(), it.next().and_then(|v| v.trim().parse::<f64>().ok())) else { continue };
+        let (Some(k), Some(v)) = (
+            it.next(),
+            it.next().and_then(|v| v.trim().parse::<f64>().ok()),
+        ) else {
+            continue;
+        };
         match k.trim() {
             "floor" => w.floor = v,
             "wall_low" => w.wall_low = v,
@@ -291,6 +432,10 @@ pub fn tune(t: &str) {
             "height" => w.height = v,
             "own" => w.own = v,
             "slot" => w.slot = v,
+            "duct" => w.duct = v,
+            "off_duct" => w.off_duct = v,
+            "cross" => w.cross = v,
+            "stub" => w.stub = v,
             _ => {}
         }
     }
@@ -474,6 +619,28 @@ pub fn route_why(
         };
     }
     let mut hi: V3 = std::array::from_fn(|k| ta[k].max(tb[k]) + margin);
+    // A wire duct near both ends (not far out of the way between them): the search takes it in,
+    // across its whole width and up its walls, so the route can be laid in it.
+    let channels = space.channels();
+    let xy_to = |p: V3, l: V3, h: V3| {
+        let d: Vec<f64> = (0..2)
+            .map(|k| (l[k] - p[k]).max(p[k] - h[k]).max(0.0))
+            .collect();
+        d[0].hypot(d[1])
+    };
+    for (cl, ch) in &channels {
+        let (da, db) = (xy_to(ta, *cl, *ch), xy_to(tb, *cl, *ch));
+        let k = if ch[0] - cl[0] >= ch[1] - cl[1] { 0 } else { 1 };
+        // (Out of the way, or not alongside the stretch between the ends.)
+        if da + db > 0.8 * span + 80.0 || ch[k] < lo[k] || cl[k] > hi[k] {
+            continue;
+        }
+        let along_x = ch[0] - cl[0] >= ch[1] - cl[1];
+        let across = if along_x { 1 } else { 0 };
+        lo[across] = lo[across].min(cl[across] - 2.0);
+        hi[across] = hi[across].max(ch[across] + 2.0);
+        hi[2] = hi[2].max(ch[2] + 2.0);
+    }
     // Inside the base's footprint (a chassis, an enclosure): a wall thinner than a cube can fall
     // between cube centers, and a route round the outside of the box is no route.
     if let Some((bl, bh)) = base
@@ -513,6 +680,33 @@ pub fn route_why(
 
     // What the parts fill.
     let mut filled = occupancy(&g, space, ta, tb)?;
+    // A part thinner than a cube (a circuit board, a barrier plate) can fall between cube centers:
+    // its box taken as solid, a cube's half either side of it across its thickness. (Not the
+    // base the ends stand on: that's the ground.)
+    for (l, h) in &boxes {
+        let size: V3 = std::array::from_fn(|k| h[k] - l[k]);
+        let thin = (0..3)
+            .min_by(|a, b| size[*a].total_cmp(&size[*b]))
+            .unwrap_or(2);
+        if size[thin] >= cell || base.is_some_and(|(bl, bh)| bl == *l && bh == *h) {
+            continue;
+        }
+        let pad: V3 = std::array::from_fn(|k| if k == thin { 0.5 * cell } else { 0.0 });
+        let lo_c = g.nearest(sub(*l, pad));
+        let hi_c = g.nearest(add(*h, pad));
+        for z in lo_c[2].max(0)..=hi_c[2].min(g.n[2] as i64 - 1) {
+            for y in lo_c[1].max(0)..=hi_c[1].min(g.n[1] as i64 - 1) {
+                for x in lo_c[0].max(0)..=hi_c[0].min(g.n[0] as i64 - 1) {
+                    let p = g.pos([x, y, z]);
+                    if (0..3).all(|k| p[k] >= l[k] - pad[k] && p[k] <= h[k] + pad[k])
+                        && let Some(j) = g.idx([x, y, z])
+                    {
+                        filled[j] = true;
+                    }
+                }
+            }
+        }
+    }
     // The base's top (where its floor plate ends, going up from its bottom: the lowest of a few
     // places across the search, so a part standing on it isn't taken for it), and all below it
     // solid ground: a plate thinner than a cube can fall between cube centers, and the cubes over
@@ -642,8 +836,11 @@ pub fn route_why(
             near[*i] = true;
         }
     }
-    // Other cables: their own cubes are out; those just beside them are their lane.
+    // Other cables: their own cubes are out; those just beside them are their lane. Over or
+    // under one is crossing it; by where one goes into its terminal is its way in.
     let mut lane = vec![false; g.len()];
+    let mut over = vec![false; g.len()];
+    let mut stub = vec![false; g.len()];
     // (A corner rounded at the bend radius cuts in a little: that much more room from them,
     // except by the tips, where wires into one block run side by side.)
     let cut_in = 0.3 * costs.bend;
@@ -651,13 +848,22 @@ pub fn route_why(
     // (Those of its bunch: right up to them, it's laid touching them.)
     let bunch_of = space.attract();
     for (route, r) in space.lanes() {
-        let cut_in = if bunch_of.iter().any(|(b, _)| *b == route) { 0.0 } else { cut_in };
+        let cut_in = if bunch_of.iter().any(|(b, _)| *b == route) {
+            0.0
+        } else {
+            cut_in
+        };
         let touch = r + r_self + costs.gap;
         let beside = touch + cell * 1.5;
         // One on the same terminal as this one's end (wires sharing a screw): by that end it
         // isn't in the way, only beside it (they come in side by side).
         let near_end = |t: V3| {
-            route.first().is_some_and(|e| dist(*e, t) < 3.0 * touch + 6.0) || route.last().is_some_and(|e| dist(*e, t) < 3.0 * touch + 6.0)
+            route
+                .first()
+                .is_some_and(|e| dist(*e, t) < 3.0 * touch + 6.0)
+                || route
+                    .last()
+                    .is_some_and(|e| dist(*e, t) < 3.0 * touch + 6.0)
         };
         // (Only its stub right at that terminal: past it, it's a cable like any other, and a
         // route through its loop up out of the block is a route through it.)
@@ -672,15 +878,76 @@ pub fn route_why(
                     .min_by(|x, y| dist(*x, t).total_cmp(&dist(*y, t)))
             })
             .collect();
+        // Its ends' way in (the last few millimeters to each terminal): kept clear of, unless
+        // this one's end is right there too.
+        let stub_len = 12.0f64.max(3.0 * touch);
+        // (Not an end in a duct: no terminal there, it's where a cable's cores leave its jacket.)
+        let ends: Vec<V3> = [route.first(), route.last()]
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|e| {
+                !channels
+                    .iter()
+                    .any(|(l, h)| (0..3).all(|k| e[k] > l[k] && e[k] < h[k]))
+            })
+            .collect();
+        let mut along = 0.0;
+        let total: f64 = route.windows(2).map(|w| dist(w[0], w[1])).sum();
         for w in route.windows(2) {
-            let steps = (dist(w[0], w[1]) / (cell / 2.0)).ceil().max(1.0) as usize;
+            let seg = dist(w[0], w[1]);
+            let steps = (seg / (cell / 2.0)).ceil().max(1.0) as usize;
             for s in 0..=steps {
                 let p = crate::geom::lerp(w[0], w[1], s as f64 / steps as f64);
+                let at = along + seg * s as f64 / steps as f64;
+                let by_end = ends.iter().any(|e| dist(*e, p) < stub_len + 0.01)
+                    && (at < stub_len || total - at < stub_len);
+                let mine = [ta, tb]
+                    .iter()
+                    .any(|t| ends.iter().any(|e| dist(*e, *t) < touch + cell));
+                if by_end && !mine {
+                    let c = g.nearest(p);
+                    let reach = touch + 1.5 * cell;
+                    let k = (reach / cell).ceil() as i64;
+                    for dz in -k..(g.n[2] as i64 - c[2]) {
+                        for dy in -k..=k {
+                            for dx in -k..=k {
+                                let Some(j) = g.idx([c[0] + dx, c[1] + dy, c[2] + dz]) else {
+                                    continue;
+                                };
+                                let q = g.pos(g.cell_of(j));
+                                if (q[0] - p[0]).hypot(q[1] - p[1]) < reach && q[2] > p[2] - reach {
+                                    stub[j] = true;
+                                }
+                            }
+                        }
+                    }
+                }
                 // (Its whole way in to that terminal: up off the floor and in.)
                 if shared.iter().any(|e| dist(p, *e) < 2.0 * touch + cell) {
                     continue;
                 }
                 let c = g.nearest(p);
+                // Over or under it, out of its lane: crossing it.
+                {
+                    let k = (touch / cell).ceil() as i64;
+                    // (All the way up and down: no cheaper for climbing higher over it.)
+                    for dz in -c[2]..(g.n[2] as i64 - c[2]) {
+                        for dy in -k..=k {
+                            for dx in -k..=k {
+                                let Some(j) = g.idx([c[0] + dx, c[1] + dy, c[2] + dz]) else {
+                                    continue;
+                                };
+                                let q = g.pos(g.cell_of(j));
+                                if (q[0] - p[0]).hypot(q[1] - p[1]) < touch
+                                    && (q[2] - p[2]).abs() >= touch
+                                {
+                                    over[j] = true;
+                                }
+                            }
+                        }
+                    }
+                }
                 let k = (beside / cell).ceil() as i64;
                 for dz in -k..=k {
                     for dy in -k..=k {
@@ -691,7 +958,11 @@ pub fn route_why(
                             let q = g.pos(g.cell_of(j));
                             let d = dist(q, p);
                             let by_tip = dist(q, ta) < free || dist(q, tb) < free;
-                            if d < touch + if by_tip { 0.0 } else { cut_in } {
+                            // (In a duct no room for a corner's cut: wires lie loose there.)
+                            let in_duct = channels
+                                .iter()
+                                .any(|(l, h)| (0..3).all(|k| q[k] > l[k] && q[k] < h[k]));
+                            if d < touch + if by_tip || in_duct { 0.0 } else { cut_in } {
                                 blocked[j] = true;
                             } else if d < beside && (q[2] - p[2]).abs() < 0.6 * cell {
                                 // Beside it at its own height: cables lie side by side on a
@@ -702,6 +973,7 @@ pub fn route_why(
                     }
                 }
             }
+            along += seg;
         }
     }
 
@@ -718,7 +990,11 @@ pub fn route_why(
             let steps = (dist(w[0], w[1]) / (cell / 2.0)).ceil().max(1.0) as usize;
             for s in 0..=steps {
                 let p = crate::geom::lerp(w[0], w[1], s as f64 / steps as f64);
-                if [first, last].iter().flatten().any(|e| dist(*e, p) < own_way) {
+                if [first, last]
+                    .iter()
+                    .flatten()
+                    .any(|e| dist(*e, p) < own_way)
+                {
                     continue;
                 }
                 let c = g.nearest(p);
@@ -731,7 +1007,16 @@ pub fn route_why(
                             };
                             let q = g.pos(g.cell_of(j));
                             let d = dist(q, p);
-                            if d >= touch - 0.25 * cell && d < beside && (q[2] - p[2]).abs() < 0.6 * cell {
+                            // (Not in a wire duct: there each wire goes by its own slot and lies
+                            // loose, the duct holding them; a harness is side by side out of it.)
+                            let in_duct = channels.iter().any(|(l, h)| {
+                                (0..3).all(|k| q[k] > l[k] - 1.0 && q[k] < h[k] + 1.0)
+                            });
+                            if d >= touch - 0.25 * cell
+                                && d < beside
+                                && (q[2] - p[2]).abs() < 0.6 * cell
+                                && !in_duct
+                            {
                                 attract[j] = true;
                             }
                         }
@@ -740,7 +1025,12 @@ pub fn route_why(
             }
         }
     }
-    let attract_cost = prefs().attract_cost;
+    // (Bunch sets how cheap its own wires are; a harness already laid draws a new wire a little
+    // more than a duct does.)
+    let attract_cost = match prefs().attract_cost {
+        c if c > 0.0 => c,
+        _ => 0.15,
+    };
 
     // Nothing below the ground (the lowest part's bottom): never under a chassis.
     if floor.is_finite() && floor < ta[2].min(tb[2]) {
@@ -755,6 +1045,253 @@ pub fn route_why(
         for i in 0..g.len() {
             if !blocked[i] && dist(g.pos(g.cell_of(i)), *p) < *r {
                 blocked[i] = true;
+            }
+        }
+    }
+    // Under a part, in a gap only a few millimeters high (a DIN rail's channel under the devices
+    // clipped onto it, under a device standing off the plate): no way for a cable; it's laid on
+    // surfaces in the open, not threaded under things. (Not by its own ends.)
+    let mut tunnels = 0usize;
+    for i in 0..g.len() {
+        if blocked[i] {
+            continue;
+        }
+        let c = g.cell_of(i);
+        let p = g.pos(c);
+        if dist(p, ta) < free || dist(p, tb) < free {
+            continue;
+        }
+        let shut_at = |dz: i64| g.idx([c[0], c[1], c[2] + dz]).is_some_and(|j| filled[j]);
+        if (1..=2).any(|k| shut_at(k)) && (1..=2).any(|k| shut_at(-k)) {
+            blocked[i] = true;
+            tunnels += 1;
+        }
+    }
+    // Wire ducts: their walls are fingers with slots between, and wires go in and out through
+    // the slots. Each wall is probed along its length at each height of the grid; where a slot
+    // the cable fits through lines up with a cube (within half a cube), the cubes straight
+    // through the wall there are opened, to be crossed square to the wall only, and the crossing
+    // is moved onto the slot after (see [`shifted`]).
+    let mut port_axis = vec![u8::MAX; g.len()];
+    // (And for a bend's length either side of the wall, straight on: a bend rounded right by the
+    // wall would cut through a finger.)
+    let mut no_turn = vec![false; g.len()];
+    let mut port_shift: std::collections::HashMap<usize, V3> = std::collections::HashMap::new();
+    let clearance = r_self + 0.3;
+    let mut duct_log = String::new();
+    let near_tip_p = |p: V3| dist(p, ta) < costs.thin_reach[0] || dist(p, tb) < costs.thin_reach[1];
+    for (cl, ch) in &channels {
+        let k = if ch[0] - cl[0] >= ch[1] - cl[1] { 0 } else { 1 };
+        let m = 1 - k;
+        let (span_lo, span_hi) = (
+            cl[k].max(g.origin[k]),
+            ch[k].min(g.pos([g.n[0] as i64 - 1, g.n[1] as i64 - 1, 0])[k]),
+        );
+        if span_hi - span_lo < 2.0 * cell {
+            continue;
+        }
+        // Its floor (thin too): how high, up the middle of it; the cubes in it shut.
+        let mut pts = Vec::new();
+        for q in 0..5 {
+            for st in 0..60 {
+                let mut p = [0.0; 3];
+                p[k] = span_lo + (q as f64 + 0.5) / 5.0 * (span_hi - span_lo);
+                p[m] = 0.5 * (cl[m] + ch[m]);
+                p[2] = cl[2] + 0.2 * st as f64;
+                pts.push(p);
+            }
+        }
+        let ins = space.inside(&pts)?;
+        let mut ftop = cl[2];
+        for q in 0..5 {
+            let col = &ins[q * 60..(q + 1) * 60];
+            if let Some(first) = col.iter().position(|x| *x) {
+                let run = col[first..].iter().position(|x| !*x).unwrap_or(60 - first);
+                ftop = ftop.max(cl[2] + 0.2 * (first + run) as f64);
+            }
+        }
+        for i in 0..g.len() {
+            let p = g.pos(g.cell_of(i));
+            if (0..2).all(|a| p[a] > cl[a] && p[a] < ch[a])
+                && p[2] < ftop + clearance
+                && p[2] > cl[2] - cell
+            {
+                blocked[i] = true;
+            }
+        }
+        for side in [0usize, 1] {
+            let face = if side == 0 { cl[m] } else { ch[m] };
+            let inward = if side == 0 { 1.0 } else { -1.0 };
+            // The wall: how thick (its thickest, at a finger).
+            const STEPS: usize = 50;
+            // (Many places, unevenly apart, at three heights: samples a slot pitch apart could
+            // all fall in slots.)
+            let along: Vec<(f64, f64)> = (0..37)
+                .flat_map(|q| {
+                    let l = span_lo + (q as f64 + 0.37) / 37.0 * (span_hi - span_lo);
+                    [0.25, 0.5, 0.75].map(|f| (l, cl[2] + f * (ch[2] - cl[2])))
+                })
+                .collect();
+            let mut pts = Vec::new();
+            for (l, z) in &along {
+                for st in 0..STEPS {
+                    let mut p = [0.0; 3];
+                    p[k] = *l;
+                    p[m] = face + inward * (0.1 + 0.2 * st as f64);
+                    p[2] = *z;
+                    pts.push(p);
+                }
+            }
+            let ins = space.inside(&pts)?;
+            let (mut w0, mut w1) = (f64::INFINITY, f64::NEG_INFINITY);
+            for q in 0..along.len() {
+                let col = &ins[q * STEPS..(q + 1) * STEPS];
+                if let Some(first) = col.iter().position(|x| *x) {
+                    let run = col[first..]
+                        .iter()
+                        .position(|x| !*x)
+                        .unwrap_or(STEPS - first);
+                    w0 = w0.min(0.1 + 0.2 * first as f64);
+                    w1 = w1.max(0.1 + 0.2 * (first + run) as f64);
+                }
+            }
+            if !w0.is_finite() || w1 - w0 > 8.0 {
+                duct_log.push_str(&format!(
+                    " [duct at {:?}: no wall found on side {side}]",
+                    cl.map(|x| x.round())
+                ));
+                continue;
+            }
+            let mid = face + inward * 0.5 * (w0 + w1);
+            // The cubes straight through the wall, each side out to the cable's clearance.
+            let (a_lo, a_hi) = {
+                let (x0, x1) = (face + inward * w0, face + inward * w1);
+                (
+                    x0.min(x1) - clearance - 0.5 * cell,
+                    x0.max(x1) + clearance + 0.5 * cell,
+                )
+            };
+            // The wall itself, all of it, shut (thinner than a cube, it falls between cube
+            // centers): only its slots, below, are opened.
+            for i in 0..g.len() {
+                let p = g.pos(g.cell_of(i));
+                if p[m] >= a_lo
+                    && p[m] <= a_hi
+                    && p[k] >= cl[k] - 0.5 * cell
+                    && p[k] <= ch[k] + 0.5 * cell
+                    && p[2] <= ch[2] + clearance
+                {
+                    blocked[i] = true;
+                }
+            }
+            // Its slots, for the cable; and near a stripped end, for a single conductor (a
+            // multi-core's jacket is off there: its cores go through a slot it doesn't fit).
+            let mut sizes = vec![(clearance, false)];
+            if costs.thin < costs.outside - 1e-6 && costs.thin_reach.iter().any(|r| *r > 0.0) {
+                sizes.push((costs.thin / 2.0 + 0.3, true));
+            }
+            for (cr, thin_only) in sizes {
+                // Its slots, at each height of the grid: where the cable's middle may cross.
+                let step = 0.5;
+                let nl = ((span_hi - span_lo) / step).ceil() as usize + 1;
+                let zs: Vec<i64> = (0..g.n[2] as i64)
+                    .filter(|zc| {
+                        let z = g.pos([0, 0, *zc])[2];
+                        z > cl[2] + cr && z < ch[2] - cr
+                    })
+                    .collect();
+                let mut pts = Vec::new();
+                for zc in &zs {
+                    let z = g.pos([0, 0, *zc])[2];
+                    for dz in [-cr, 0.0, cr] {
+                        for q in 0..nl {
+                            let mut p = [0.0; 3];
+                            p[k] = span_lo + q as f64 * step;
+                            p[m] = mid;
+                            p[2] = z + dz;
+                            pts.push(p);
+                        }
+                    }
+                }
+                let ins = space.inside(&pts)?;
+                let mut cand: Vec<(usize, f64)> = Vec::new();
+                for (zi, zc) in zs.iter().enumerate() {
+                    let free_at = |q: usize| (0..3).all(|hh| !ins[(zi * 3 + hh) * nl + q]);
+                    let mut q = 0;
+                    while q < nl {
+                        if !free_at(q) {
+                            q += 1;
+                            continue;
+                        }
+                        let s0 = q;
+                        while q < nl && free_at(q) {
+                            q += 1;
+                        }
+                        // (Free to the end of what was probed: the duct's end, or past the search.)
+                        if s0 == 0 || q == nl {
+                            continue;
+                        }
+                        let (c0, c1) = (
+                            span_lo + s0 as f64 * step + cr,
+                            span_lo + (q - 1) as f64 * step - cr,
+                        );
+                        if c1 < c0 {
+                            continue;
+                        }
+                        for ck in 0..g.n[k] as i64 {
+                            let mut cc = [0i64; 3];
+                            cc[k] = ck;
+                            let l = g.pos(cc)[k];
+                            if l < c0 - 0.5 * cell || l > c1 + 0.5 * cell {
+                                continue;
+                            }
+                            let sh = l.clamp(c0, c1) - l;
+                            for cm in 0..g.n[m] as i64 {
+                                let mut cc = [0i64; 3];
+                                cc[k] = ck;
+                                cc[m] = cm;
+                                cc[2] = *zc;
+                                let p = g.pos(cc);
+                                if p[m] < a_lo - costs.bend || p[m] > a_hi + costs.bend {
+                                    continue;
+                                }
+                                if thin_only && !near_tip_p(p) {
+                                    continue;
+                                }
+                                if let Some(j) = g.idx(cc) {
+                                    if p[m] < a_lo || p[m] > a_hi {
+                                        no_turn[j] = true;
+                                    } else {
+                                        cand.push((j, sh));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                // Opened where only the duct was in the way (another part beside it stays).
+                let mut pts = Vec::new();
+                for (j, sh) in &cand {
+                    let mut p = g.pos(g.cell_of(*j));
+                    p[k] += sh;
+                    pts.push(p);
+                    for (ax, sg) in [(k, 1.0), (k, -1.0), (2, 1.0), (2, -1.0)] {
+                        let mut q = p;
+                        q[ax] += sg * cr;
+                        pts.push(q);
+                    }
+                }
+                let ins = space.inside(&pts)?;
+                for (n_, (j, sh)) in cand.iter().enumerate() {
+                    if ins[n_ * 5..n_ * 5 + 5].iter().any(|x| *x) {
+                        continue;
+                    }
+                    blocked[*j] = false;
+                    port_axis[*j] = m as u8;
+                    let mut v = [0.0; 3];
+                    v[k] = *sh;
+                    port_shift.insert(*j, v);
+                }
             }
         }
     }
@@ -870,6 +1407,15 @@ pub fn route_why(
     // slot between a device and the next): parts close on both sides, the gap no longer than
     // it's wide. Cables run along a row of parts (an aisle, a wall), not through it.
     // (Not by its own ends: a terminal may be in such a gap.)
+    // In a duct: over its floor, between its walls, below their tops.
+    let in_channel = |p: V3, pad: f64| {
+        channels
+            .iter()
+            .any(|(l, h)| (0..3).all(|k| p[k] > l[k] - pad && p[k] < h[k] + pad))
+    };
+    let duct: Vec<bool> = (0..g.len())
+        .map(|i| !blocked[i] && in_channel(g.pos(g.cell_of(i)), 0.0))
+        .collect();
     let mut slot = vec![false; g.len()];
     {
         let reach = (14.0 / cell).ceil() as i64;
@@ -885,7 +1431,8 @@ pub fn route_why(
         };
         let keep_clear = r_self + 2.0 * cell;
         for i in 0..g.len() {
-            if blocked[i] || filled[i] {
+            // (A duct's fingers make gaps that are its way in: no gap to keep out of.)
+            if blocked[i] || filled[i] || in_channel(g.pos(g.cell_of(i)), 2.0 * cell) {
                 continue;
             }
             let c = g.cell_of(i);
@@ -927,7 +1474,11 @@ pub fn route_why(
     ATTRACT_SEEN.with(|x| {
         x.set((
             attract.iter().filter(|a| **a).count(),
-            attract.iter().zip(&blocked).filter(|(a, b)| **a && !**b).count(),
+            attract
+                .iter()
+                .zip(&blocked)
+                .filter(|(a, b)| **a && !**b)
+                .count(),
         ))
     });
     // By a terminal well up off the ground (on top of a part): no cheaper on the ground there;
@@ -944,6 +1495,29 @@ pub fn route_why(
             .any(|t| (p[0] - t[0]).hypot(p[1] - t[1]) < dip_reach)
     };
     let wt = WEIGHTS.with(|x| x.get());
+    // Where there are ducts, a wire runs in them for all but its way to and from its terminals
+    // (as a panel is wired: out of the device into the duct beside it, along the duct, out by its
+    // other terminal). Near each end (as far as the nearest duct, and room for two bends) it
+    // goes as it must; further off, out of the ducts costs more. A short jumper between two
+    // terminals near each other is near its ends all the way.
+    let has_duct = duct.iter().any(|x| *x);
+    let local = |t: V3| {
+        let to_duct = channels
+            .iter()
+            .map(|(l, h)| {
+                let d: Vec<f64> = (0..2)
+                    .map(|k| (l[k] - t[k]).max(t[k] - h[k]).max(0.0))
+                    .collect();
+                d[0].hypot(d[1])
+            })
+            .fold(f64::INFINITY, f64::min);
+        (to_duct + 2.0 * costs.bend + 2.0 * cell).max(25.0)
+    };
+    let (local_a, local_b) = (local(ta), local(tb));
+    let far_off = |j: usize| {
+        let p = g.pos(g.cell_of(j));
+        dist(p, ta) > local_a && dist(p, tb) > local_b
+    };
     let step_cost = |j: usize| {
         // Low and together first: beside another cable (a bunch), then on the floor, then along
         // a wall; open air costs full, right beside a part more.
@@ -993,23 +1567,53 @@ pub fn route_why(
                 let across = scale(across, 1.0 / hz[0].hypot(hz[1]));
                 dot(sub(p, *t), across).abs() < r_self + cell
             });
-            !own_lane && costs.end_parts.iter().any(|(lo, hi)| {
-                (0..2).all(|k| p[k] > lo[k] - r_self && p[k] < hi[k] + r_self)
-                    && p[2] > hi[2] - 1.0
-                    && p[2] < hi[2] + 40.0
-            })
+            !own_lane
+                && costs.end_parts.iter().any(|(lo, hi)| {
+                    (0..2).all(|k| p[k] > lo[k] - r_self && p[k] < hi[k] + r_self)
+                        && p[2] > hi[2] - 1.0
+                        && p[2] < hi[2] + 40.0
+                })
         };
-        let m = if slot[j] && !attract[j] { m.max(wt.slot) } else { m };
-        m * cell * (1.0 + wt.height * up(j)) * if over_own { wt.own } else { 1.0 }
+        let m = if slot[j] && !attract[j] {
+            m.max(wt.slot)
+        } else {
+            m
+        };
+        // In a duct: where wires are meant to run.
+        let m = if duct[j] && !attract[j] {
+            m.min(wt.duct)
+        } else {
+            m
+        };
+        let m = if has_duct && !duct[j] && !attract[j] && far_off(j) {
+            m * wt.off_duct
+        } else {
+            m
+        };
+        let extra = if stub[j] && !attract[j] {
+            wt.stub
+        } else if over[j] && !lane[j] && !attract[j] && !duct[j] {
+            // (Not in a duct: wires lie loose over one another there.)
+            wt.cross
+        } else {
+            0.0
+        };
+        (m * (1.0 + wt.height * up(j)) * if over_own { wt.own } else { 1.0 } + extra) * cell
     };
     // (Each cube's price once: the search asks it millions of times.)
     let step_of: Vec<f64> = (0..g.len()).map(step_cost).collect();
     let map_log = String::new();
-    if let Some(at) = MAP_AT.with(|m| m.get()) {
+    if let Some(at) = MAP_AT
+        .with(|m| m.get())
+        .filter(|at| g.idx(g.nearest(*at)).is_some())
+    {
         // x down the rows, y across; each cube: F part, b too close, else its price per cube
         // (0-9, tenths of a cube's length... capped).
         let c = g.nearest(at);
-        let mut m = format!("map at {at:?} cell {cell:.2} center {:?}:", g.pos(c).map(|x| (x * 10.0).round() / 10.0));
+        let mut m = format!(
+            "map at {at:?} cell {cell:.2} center {:?}:",
+            g.pos(c).map(|x| (x * 10.0).round() / 10.0)
+        );
         for dz in -2..=6i64 {
             m.push_str(&format!(" z{:.1}:", g.pos([c[0], c[1], c[2] + dz])[2]));
             for dx in -6..=6i64 {
@@ -1020,7 +1624,10 @@ pub fn route_why(
                         None => 'x',
                         Some(j) if filled[j] => 'F',
                         Some(j) if blocked[j] => 'b',
-                        Some(j) => char::from_digit(((step_of[j] / cell * 2.0).round() as u32).min(9), 10).unwrap_or('?'),
+                        Some(j) => {
+                            char::from_digit(((step_of[j] / cell * 2.0).round() as u32).min(9), 10)
+                                .unwrap_or('?')
+                        }
                     });
                 }
             }
@@ -1038,6 +1645,11 @@ pub fn route_why(
         wt.floor.min(wt.wall_low).min(wt.top)
     } else {
         0.5f64.min(wt.floor).min(wt.wall_low)
+    };
+    let cheapest = if duct.iter().any(|x| *x) {
+        cheapest.min(wt.duct)
+    } else {
+        cheapest
     };
     let h = |j: usize| {
         let c = g.cell_of(j);
@@ -1235,6 +1847,12 @@ pub fn route_why(
                 if blocked[j] && !thin_ok[j] {
                     continue;
                 }
+                // Through a duct's wall: straight across it, by a slot.
+                if (port_axis[j] != u8::MAX && v[port_axis[j] as usize] == 0)
+                    || ((port_axis[i] != u8::MAX || no_turn[i]) && nd != d)
+                {
+                    continue;
+                }
                 let mut cost = best[s] as f64 + step_cost(j);
                 let mut nt = t | if must_visit && plane[j] { 2 } else { 0 };
                 let mut nrun = run + 1;
@@ -1382,7 +2000,8 @@ pub fn route_why(
         cells.reverse();
         dirs.reverse();
         passes += 1;
-        let shut = crossings(&g, &cells, ta, tb, r_self, &costs, space)?;
+        let (_, _, at) = shifted(&g, &cells, &dirs, &port_shift);
+        let shut = crossings(&g, &cells, &at, ta, tb, r_self, &costs, space)?;
         let shut: Vec<usize> = shut
             .into_iter()
             .filter(|j| !opening.contains(j) && !blocked[*j])
@@ -1410,7 +2029,13 @@ pub fn route_why(
         }
         last = Some((cells, dirs));
         if passes <= 3 && crate::entries::REPORT.with(|r| r.get()) {
-            shut_log.push_str(&format!(" [shut {:?}]", shut.iter().take(6).map(|j| g.pos(g.cell_of(*j)).map(|x| x.round())).collect::<Vec<_>>()));
+            shut_log.push_str(&format!(
+                " [shut {:?}]",
+                shut.iter()
+                    .take(6)
+                    .map(|j| g.pos(g.cell_of(*j)).map(|x| x.round()))
+                    .collect::<Vec<_>>()
+            ));
         }
         repaired += shut.len();
         for j in shut {
@@ -1421,14 +2046,20 @@ pub fn route_why(
     let _ = expanded;
     why.push_str(&format!(", {} checks, {repaired} shut", passes.min(10)));
     why.push_str(&map_log);
-    // The turns, from A's tip (a node) to the node nearest B's tip.
+    // The turns, from A's tip (a node) to the node nearest B's tip (each crossing of a duct's
+    // wall moved onto its slot).
+    let (_, cp, _) = shifted(&g, &cells, &dirs, &port_shift);
     let mut corners = vec![ta];
-    for k in 1..cells.len() {
-        if dirs[k] != dirs[k - 1] {
-            corners.push(g.pos(g.cell_of(cells[k - 1])));
-        }
+    if cp.len() > 1 {
+        corners.extend(cp[1..cp.len() - 1].iter().copied());
     }
     corners.push(g.pos(g.cell_of(goal)));
+    if tunnels > 0 || !port_shift.is_empty() || !channels.is_empty() {
+        why.push_str(&format!(
+            ", {tunnels} under parts shut, {} duct slot cubes{duct_log}",
+            port_shift.len()
+        ));
+    }
     // B's tip is within half a cube of its node: move the last corners onto it, each axis
     // taken up by the nearest run along that axis, so every run stays square.
     let delta = sub(tb, *corners.last().expect("corners"));
@@ -1520,6 +2151,30 @@ fn settle(
     let clear = r + 0.2;
     // Under it, its own size (a bunch lies side by side on what it runs along); beside it, all of it.
     let below = r_own + 0.2;
+    // A run through a duct's wall (by a slot) stays where the grid put it: moved down it would sit
+    // on the slot's bottom, and a climb slid up to the wall would bend into the slot too late.
+    let channels = space.channels();
+    // (Nor onto another cable: the grid kept it off them, and so does this.)
+    let lanes = space.lanes();
+    let on_cable = |c: V3| {
+        lanes.iter().any(|(route, rr)| {
+            route
+                .windows(2)
+                .any(|w| crate::geom::dist_to_segment(c, w[0], w[1]) < rr + r - 0.05)
+        })
+    };
+    let in_ch = |p: V3| {
+        channels
+            .iter()
+            .any(|(l, h)| (0..2).all(|k| p[k] > l[k] - 0.5 && p[k] < h[k] + 0.5) && p[2] < h[2])
+    };
+    let crosses = |a: V3, b: V3| {
+        let n = (dist(a, b) / 0.5).ceil().max(1.0) as usize;
+        let ins: Vec<bool> = (0..=n)
+            .map(|i| in_ch(crate::geom::lerp(a, b, i as f64 / n as f64)))
+            .collect();
+        ins.iter().any(|x| *x) && ins.iter().any(|x| !*x)
+    };
     // A level stretch (along the floor, round what's on it; over the top of a part it must cross):
     // lowered whole onto what's under it.
     let mut k = 2;
@@ -1541,7 +2196,10 @@ fn settle(
         let limit = room(pts[k], pts[k - 1])
             .min(room(pts[m], pts[m + 1]))
             .min(2.0 * cell + (r - r_own).max(0.0));
-        if m > k && limit > 0.05 {
+        let through_wall = (k..m).any(|i| crosses(pts[i], pts[i + 1]))
+            || crosses(pts[k - 1], pts[k])
+            || crosses(pts[m], pts[m + 1]);
+        if m > k && limit > 0.05 && !through_wall {
             // The furthest it can come down and stay clear (halving), then only if it rests there.
             let fits = |d: f64, space: &mut dyn Space| -> Result<(bool, bool)> {
                 let low: Vec<V3> = pts[k..=m].iter().map(|p| [p[0], p[1], p[2] - d]).collect();
@@ -1568,8 +2226,12 @@ fn settle(
                 all.extend(touch);
                 let hit = space.inside(&all)?;
                 let (free, on) = hit.split_at(probes.len());
+                let cable_free = !low.iter().any(|p| on_cable(*p))
+                    && !low
+                        .windows(2)
+                        .any(|w| on_cable(crate::geom::lerp(w[0], w[1], 0.5)));
                 Ok((
-                    !free.iter().any(|x| *x),
+                    !free.iter().any(|x| *x) && cable_free,
                     on.iter().filter(|x| **x).count() * 2 >= nt,
                 ))
             };
@@ -1608,7 +2270,7 @@ fn settle(
         }
         // (The leg after it gets shorter: room kept for its bends.)
         let limit = (dist(pts[k + 1], pts[k + 2]) - 2.0 * bend - 0.5 * cell).min(2.0 * cell);
-        if limit <= 0.05 {
+        if limit <= 0.05 || crosses(pts[k + 1], pts[k + 2]) || crosses(pts[k - 1], pts[k]) {
             continue;
         }
         let up = unit(seg).unwrap_or([0.0, 0.0, 1.0]);
@@ -1630,8 +2292,10 @@ fn settle(
             all.extend(touch);
             let hit = space.inside(&all)?;
             let (free, on) = hit.split_at(probes.len());
+            let cable_free =
+                (0..=steps).all(|i| !on_cable(crate::geom::lerp(p0, p1, i as f64 / steps as f64)));
             Ok((
-                !free.iter().any(|x| *x),
+                !free.iter().any(|x| *x) && cable_free,
                 on.iter().filter(|x| **x).count() * 2 >= nt,
             ))
         };
@@ -1716,6 +2380,54 @@ pub fn route_tight(
     space: &mut dyn Space,
     why: &mut String,
 ) -> Result<Option<Vec<Vec<V3>>>> {
+    // Along the pathways first (the ducts: the way a panel is wired), the grid only into and out
+    // of them; then the grid's own ways, should that one not pass its checks. (Not for Bunch,
+    // which lays its wires along a trunk of its own.)
+    let p = prefs();
+    let net = if p.trunk.is_none()
+        && p.bundle.is_none()
+        && p.attract.is_empty()
+        && p.exact.is_none()
+        && p.dress.is_none()
+    {
+        let mut pw = String::new();
+        let n = crate::pathways::route(a, b, &costs, space, &mut pw)?;
+        NET_WHY.with(|w| {
+            *w.borrow_mut() = format!("{} {pw}", if n.is_some() { "offered" } else { "none" })
+        });
+        n
+    } else {
+        None
+    };
+    NET_ROUTE.with(|r| *r.borrow_mut() = net.clone());
+    let grid = route_tight_grid(a, b, costs, space, why)?;
+    Ok(match (net, grid) {
+        (Some(n), Some(mut g)) => {
+            g.insert(0, n);
+            Some(g)
+        }
+        (Some(n), None) => Some(vec![n]),
+        (None, g) => g,
+    })
+}
+
+thread_local! {
+    /// What the pathways said about the last route (for the log).
+    pub static NET_WHY: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+thread_local! {
+    /// The pathway route offered last (to tell, when one is taken, that it was that one).
+    pub static NET_ROUTE: std::cell::RefCell<Option<Vec<V3>>> = const { std::cell::RefCell::new(None) };
+}
+
+pub fn route_tight_grid(
+    a: Tip,
+    b: Tip,
+    costs: Costs,
+    space: &mut dyn Space,
+    why: &mut String,
+) -> Result<Option<Vec<Vec<V3>>>> {
     let Some(pts) = route_why(a, b, costs.clone(), space, why)? else {
         return Ok(None);
     };
@@ -1726,13 +2438,22 @@ pub fn route_tight(
         pts
     } else {
         let snapped = snap_beside(&pts, &attract, costs.outside / 2.0, costs.gap, costs.bend);
-        let moved = pts.iter().zip(&snapped).filter(|(p, q)| dist(**p, **q) > 1e-6).count();
+        let moved = pts
+            .iter()
+            .zip(&snapped)
+            .filter(|(p, q)| dist(**p, **q) > 1e-6)
+            .count();
         let (seen, free) = ATTRACT_SEEN.with(|x| x.get());
         why.push_str(&format!("; beside {} of its bunch ({free} of {seen} lane cells free), {moved} corners moved in; raw {:?}", attract.len(), pts.iter().map(|p| p.map(|x| x.round() as i64)).collect::<Vec<_>>()));
         snapped
     };
     if crate::entries::REPORT.with(|r| r.get()) {
-        why.push_str(&format!("; raw {:?}", pts.iter().map(|p| p.map(|x| x.round() as i64)).collect::<Vec<_>>()));
+        why.push_str(&format!(
+            "; raw {:?}",
+            pts.iter()
+                .map(|p| p.map(|x| x.round() as i64))
+                .collect::<Vec<_>>()
+        ));
     }
     // Bunching keeps to the others' lanes: not pulled away from them.
     if !costs.tight || costs.lane < 0.3 - 1e-9 || pts.len() < 5 {
@@ -1768,7 +2489,11 @@ pub fn route_tight(
                     let thin =
                         dist(c, a.at) < costs.thin_reach[0] || dist(c, b.at) < costs.thin_reach[1];
                     let m = if own_size.get() {
-                        if thin { costs.thin / 2.0 + 0.3 } else { r_self + 0.3 }
+                        if thin {
+                            costs.thin / 2.0 + 0.3
+                        } else {
+                            r_self + 0.3
+                        }
                     } else if thin {
                         thin_margin
                     } else {
@@ -1867,7 +2592,12 @@ pub fn route_tight(
     // come down into a block close by): cut straight across from its tip to where it goes on,
     // as a wire is dressed off a tab, when that's clear and saves going round.
     own_size.set(true);
-    let cut = end_shortcut(&out[0], 12.0 * costs.bend, &mut |p, q, sp| clear(p, q, sp), space)?;
+    let cut = end_shortcut(
+        &out[0],
+        12.0 * costs.bend,
+        &mut |p, q, sp| clear(p, q, sp),
+        space,
+    )?;
     own_size.set(false);
     if let Some(cut) = cut {
         why.push_str("; a loop by an end cut across");
@@ -1887,7 +2617,13 @@ fn lo_ok_for_jog(lo: usize, i: usize) -> bool {
     lo >= 2 || i >= 2
 }
 
-pub fn snap_beside(pts: &[V3], with: &[(Vec<V3>, f64)], r_self: f64, gap: f64, bend: f64) -> Vec<V3> {
+pub fn snap_beside(
+    pts: &[V3],
+    with: &[(Vec<V3>, f64)],
+    r_self: f64,
+    gap: f64,
+    bend: f64,
+) -> Vec<V3> {
     let mut out = pts.to_vec();
     if out.len() < 4 {
         return out;
@@ -1905,7 +2641,9 @@ pub fn snap_beside(pts: &[V3], with: &[(Vec<V3>, f64)], r_self: f64, gap: f64, b
         for (route, r) in with {
             let touch = r + r_self + gap;
             for w in route.windows(2) {
-                let Some(e) = unit(sub(w[1], w[0])) else { continue };
+                let Some(e) = unit(sub(w[1], w[0])) else {
+                    continue;
+                };
                 if dot(d, e).abs() < 0.999 {
                     continue;
                 }
@@ -1920,7 +2658,9 @@ pub fn snap_beside(pts: &[V3], with: &[(Vec<V3>, f64)], r_self: f64, gap: f64, b
                 let v = sub(mid, foot);
                 // (Square: across along the one axis it's mostly off by; a fraction of a
                 // millimeter the other way is the grid's rounding.)
-                let Some(ax) = (0..3).max_by(|x, y| v[*x].abs().total_cmp(&v[*y].abs())) else { continue };
+                let Some(ax) = (0..3).max_by(|x, y| v[*x].abs().total_cmp(&v[*y].abs())) else {
+                    continue;
+                };
                 let v: V3 = std::array::from_fn(|k| if k == ax { v[k] } else { 0.0 });
                 let off = crate::geom::norm(v);
                 if off < 1e-6 || off > touch + (2.0 * bend).max(6.0) || off < 0.5 * touch {
@@ -1931,7 +2671,9 @@ pub fn snap_beside(pts: &[V3], with: &[(Vec<V3>, f64)], r_self: f64, gap: f64, b
                 }
             }
         }
-        let Some((off, v, touch)) = best else { continue };
+        let Some((off, v, touch)) = best else {
+            continue;
+        };
         let delta = scale(v, (touch - off) / off);
         if crate::geom::norm(delta) < 0.05 {
             continue;
@@ -1939,7 +2681,10 @@ pub fn snap_beside(pts: &[V3], with: &[(Vec<V3>, f64)], r_self: f64, gap: f64, b
         // Moved with the stretches either side of it as far as one that runs the way it moves
         // (that one takes up the move, a little longer or shorter); never the ends' own.
         let along = |k: usize| -> bool {
-            unit(sub(out[k + 1], out[k])).is_some_and(|f| crate::geom::norm(crate::geom::cross(f, delta)) < 1e-6 * crate::geom::norm(delta) + 1e-9)
+            unit(sub(out[k + 1], out[k])).is_some_and(|f| {
+                crate::geom::norm(crate::geom::cross(f, delta))
+                    < 1e-6 * crate::geom::norm(delta) + 1e-9
+            })
         };
         let mut lo = i;
         while lo >= 1 && !along(lo - 1) {
@@ -1972,7 +2717,10 @@ pub fn snap_beside(pts: &[V3], with: &[(Vec<V3>, f64)], r_self: f64, gap: f64, b
         if right_ok && !keeps(add(out[hi], delta), out[hi + 1], sub(out[hi + 1], out[hi])) {
             continue;
         }
-        let (from, to) = (if left_ok { lo } else { i + 1 }, if right_ok { hi } else { i });
+        let (from, to) = (
+            if left_ok { lo } else { i + 1 },
+            if right_ok { hi } else { i },
+        );
         let (a0, b0) = (out[i], out[i + 1]);
         for q in &mut out[from..=to] {
             *q = add(*q, delta);
@@ -1999,15 +2747,29 @@ fn end_shortcut(
     if n < 6 {
         return Ok(None);
     }
-    let along = |from: usize, to: usize| pts[from..=to].windows(2).map(|w| dist(w[0], w[1])).sum::<f64>();
+    let along = |from: usize, to: usize| {
+        pts[from..=to]
+            .windows(2)
+            .map(|w| dist(w[0], w[1]))
+            .sum::<f64>()
+    };
     let square_len = |p: V3, q: V3| (0..3).map(|k| (q[k] - p[k]).abs()).sum::<f64>();
-    let saves = |from: usize, to: usize| along(from, to) <= reach && along(from, to) > 1.6 * square_len(pts[from], pts[to]);
+    let saves = |from: usize, to: usize| {
+        along(from, to) <= reach && along(from, to) > 1.6 * square_len(pts[from], pts[to])
+    };
     // A square way from `p` to `q` (one leg per axis, in some order, runs square to the panel
     // as every route is: never a slant): coming in along `d_in`, going on along `d_out`; none
     // that doubles back on either. The fewest legs first.
     let ways = |p: V3, q: V3, d_in: Option<V3>, d_out: Option<V3>| -> Vec<Vec<V3>> {
         let mut out: Vec<Vec<V3>> = Vec::new();
-        for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+        for order in [
+            [0, 1, 2],
+            [0, 2, 1],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+        ] {
             let mut way = vec![p];
             let mut at = p;
             for k in order {
@@ -2016,9 +2778,16 @@ fn end_shortcut(
                     way.push(at);
                 }
             }
-            let legs: Vec<V3> = way.windows(2).filter_map(|w| unit(sub(w[1], w[0]))).collect();
-            let back_in = d_in.zip(legs.first()).is_some_and(|(d, l)| dot(d, *l) < -0.5);
-            let back_out = d_out.zip(legs.last()).is_some_and(|(d, l)| dot(d, *l) < -0.5);
+            let legs: Vec<V3> = way
+                .windows(2)
+                .filter_map(|w| unit(sub(w[1], w[0])))
+                .collect();
+            let back_in = d_in
+                .zip(legs.first())
+                .is_some_and(|(d, l)| dot(d, *l) < -0.5);
+            let back_out = d_out
+                .zip(legs.last())
+                .is_some_and(|(d, l)| dot(d, *l) < -0.5);
             if !back_in && !back_out && !out.contains(&way) {
                 out.push(way);
             }
@@ -2026,7 +2795,10 @@ fn end_shortcut(
         out.sort_by_key(|w| w.len());
         out
     };
-    let way_clear = |w: &[V3], clear: &mut dyn FnMut(V3, V3, &mut dyn Space) -> Result<bool>, space: &mut dyn Space| -> Result<bool> {
+    let way_clear = |w: &[V3],
+                     clear: &mut dyn FnMut(V3, V3, &mut dyn Space) -> Result<bool>,
+                     space: &mut dyn Space|
+     -> Result<bool> {
         for leg in w.windows(2) {
             if !clear(leg[0], leg[1], space)? {
                 return Ok(false);
@@ -2041,7 +2813,12 @@ fn end_shortcut(
         if !saves(1, j) {
             continue;
         }
-        for w in ways(pts[1], pts[j], unit(sub(pts[1], pts[0])), unit(sub(pts[j + 1], pts[j]))) {
+        for w in ways(
+            pts[1],
+            pts[j],
+            unit(sub(pts[1], pts[0])),
+            unit(sub(pts[j + 1], pts[j])),
+        ) {
             if way_clear(&w, clear, space)? {
                 a = j;
                 a_way = w;
@@ -2056,7 +2833,12 @@ fn end_shortcut(
         if !saves(j, n - 2) {
             continue;
         }
-        for w in ways(pts[j], pts[n - 2], unit(sub(pts[j], pts[j - 1])), unit(sub(pts[n - 1], pts[n - 2]))) {
+        for w in ways(
+            pts[j],
+            pts[n - 2],
+            unit(sub(pts[j], pts[j - 1])),
+            unit(sub(pts[n - 1], pts[n - 2])),
+        ) {
             if way_clear(&w, clear, space)? {
                 b = j;
                 b_way = w;
@@ -2318,10 +3100,25 @@ mod snap_tests {
     #[test]
     fn a_run_beside_another_is_moved_in_to_touch_it() {
         let other = vec![[0.0, 49.0, 5.0], [100.0, 49.0, 5.0]];
-        let pts = vec![[0.0, 80.0, 30.0], [0.0, 80.0, 25.0], [0.0, 56.0, 25.0], [0.0, 56.0, 5.0], [60.0, 56.0, 5.0], [60.0, 56.0, 40.0], [60.0, -50.0, 40.0], [60.0, -60.0, 40.0]];
+        let pts = vec![
+            [0.0, 80.0, 30.0],
+            [0.0, 80.0, 25.0],
+            [0.0, 56.0, 25.0],
+            [0.0, 56.0, 5.0],
+            [60.0, 56.0, 5.0],
+            [60.0, 56.0, 40.0],
+            [60.0, -50.0, 40.0],
+            [60.0, -60.0, 40.0],
+        ];
         let out = snap_beside(&pts, &[(other, 2.0)], 2.0, 0.4, 4.0);
-        assert!((out[3][1] - 53.4).abs() < 1e-9 && (out[4][1] - 53.4).abs() < 1e-9, "{out:?}");
-        assert!((out[2][1] - 53.4).abs() < 1e-9 && (out[5][1] - 53.4).abs() < 1e-9, "{out:?}");
+        assert!(
+            (out[3][1] - 53.4).abs() < 1e-9 && (out[4][1] - 53.4).abs() < 1e-9,
+            "{out:?}"
+        );
+        assert!(
+            (out[2][1] - 53.4).abs() < 1e-9 && (out[5][1] - 53.4).abs() < 1e-9,
+            "{out:?}"
+        );
         assert_eq!(out[1], pts[1]);
         assert_eq!(out[6], pts[6]);
     }
@@ -2333,8 +3130,23 @@ mod snap_tests2 {
     #[test]
     fn snaps_the_bunch_case() {
         let mut other = Vec::new();
-        for k in 0..=53 { other.push([-36.0 + k as f64, 48.8, 5.3]); }
-        let pts: Vec<V3> = vec![[-20., 81., 19.], [-20., 81., 22.], [-21., 81., 28.], [-21., 56., 28.], [-21., 56., 5.], [19., 56., 5.], [19., 56., 40.], [51., 56., 40.], [51., -67., 40.], [51., -67., 21.], [51., -62., 21.], [51., -57., 21.]];
+        for k in 0..=53 {
+            other.push([-36.0 + k as f64, 48.8, 5.3]);
+        }
+        let pts: Vec<V3> = vec![
+            [-20., 81., 19.],
+            [-20., 81., 22.],
+            [-21., 81., 28.],
+            [-21., 56., 28.],
+            [-21., 56., 5.],
+            [19., 56., 5.],
+            [19., 56., 40.],
+            [51., 56., 40.],
+            [51., -67., 40.],
+            [51., -67., 21.],
+            [51., -62., 21.],
+            [51., -57., 21.],
+        ];
         let out = snap_beside(&pts, &[(other, 2.06)], 2.06, 0.2, 8.0);
         assert!((out[4][1] - 53.12).abs() < 0.05, "{out:?}");
     }

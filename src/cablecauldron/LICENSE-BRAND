@@ -1,0 +1,68 @@
+CableCauldron Brand License
+
+Copyright (c) 2026 the owner of the CableCauldron repository (https://github.com/jbae-89/CableCauldron).
+
+CableCauldron's code is open source under the MIT License or the Apache License 2.0, at your
+option (LICENSE-MIT, LICENSE-APACHE). This license covers something different: CableCauldron's
+name and its icon. Its SPDX identifier in this repository is LicenseRef-CableCauldron-Brand.
+
+"The maintainer" in this license means the owner of the GitHub account jbae-89, which owns the
+CableCauldron repository at https://github.com/jbae-89/CableCauldron, or anyone the maintainer
+transfers the CableCauldron name and icon to in writing. The maintainer owns the Brand Material
+and grants the permissions below.
+
+1. What this license covers ("the Brand Material")
+
+   a. The CableCauldron name.
+   b. The CableCauldron icon: `cablecauldron/icons/cablecauldron.svg`, and the
+      same design however it is reproduced (including where `tools/gen_icons.py`
+      draws it, and at any size or color).
+
+   Everything else is not Brand Material: the code (including the code in
+   `tools/gen_icons.py` that draws the icons), the other interface icons (the
+   cable cross-sections, `breakout`, `cable`, `insert`, `route`, `terminate` and the color
+   swatches), the documentation and the screenshots are under MIT OR Apache-2.0 like the rest of
+   CableCauldron. Third-party material keeps its own license (see NOTICE).
+
+   The MIT and Apache licenses grant no right to use the CableCauldron name or icon as a mark
+   (Apache License 2.0, section 6), whatever form they are reproduced in.
+
+2. What you may do without asking
+
+   a. Read, build, run and modify the Brand Material as part of CableCauldron itself, including
+      your own builds and forks of CableCauldron used for development, testing, learning or
+      contributing back.
+   b. Contribute changes to the Brand Material through the CableCauldron repository.
+   c. Show CableCauldron, with its name and icon, in reviews, tutorials, articles, videos and
+      teaching, and use the name to refer to CableCauldron.
+   d. Say that a design was wired, or its cables modeled, with CableCauldron.
+
+3. What needs the maintainer's written permission first
+
+   a. Distributing the Brand Material, or a modified version of it, other than as part of
+      CableCauldron.
+   b. Distributing a fork or modified build of CableCauldron to others under the CableCauldron
+      name or icon. A fork distributed to others needs its own name and icon.
+   c. Using the CableCauldron name or icon to name, promote or endorse anything else, including
+      cables, harnesses, panels, parts and services.
+
+   To ask, open an issue at https://github.com/jbae-89/CableCauldron. Permission is given in
+   writing and may come with conditions.
+
+4. Contributions
+
+   By contributing to the Brand Material you agree that the maintainer may license your
+   contribution under this license, and under the MIT License or the Apache License 2.0, at
+   their choice.
+
+5. Earlier versions
+
+   Versions of CableCauldron published before this license took effect stay under the licenses
+   they were published with.
+
+6. No warranty
+
+   The Brand Material is provided "as is", without warranty of any kind, express or implied,
+   including the warranties of merchantability, fitness for a particular purpose and
+   non-infringement. In no event shall the maintainer or contributors be liable for any claim,
+   damages or other liability arising from the Brand Material or its use.
