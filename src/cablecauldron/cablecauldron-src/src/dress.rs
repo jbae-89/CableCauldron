@@ -65,6 +65,9 @@ impl Style {
 
 /// How finely a route is walked to tell where wires run together (mm).
 const STEP: f64 = 1.0;
+
+/// How thick a cable tie's strap is (mm).
+pub const TIE_THICK: f64 = 1.1;
 /// Wires laid touching (Bunch lays them a hair apart, or a few millimetres where it laid one on
 /// the grid beside the others): up to this much more than their two radii apart still counts as
 /// together, as a tie or tape would pull them in.
@@ -551,6 +554,103 @@ fn helix_wire(
     sweep_round(h, name, sketch, &picks, &[r], start_dir)
 }
 
+/// How big a tie on a bundle `across` millimeters wide is, against the common 2.5 mm one: thin
+/// wires get a small tie, a thick bundle a bigger one, as they're sold.
+pub fn tie_scale(across: f64) -> f64 {
+    (0.5 + 0.125 * across).clamp(0.65, 1.5)
+}
+
+/// The same for the wires `near` it goes round (each one's middle and radius).
+fn tie_size(near: &[(V3, f64)]) -> f64 {
+    let across = near
+        .iter()
+        .flat_map(|(p, r)| near.iter().map(move |(q, s)| dist(*p, *q) + r + s))
+        .fold(0.0, f64::max);
+    tie_scale(across)
+}
+
+/// The way a tie lies across a run going along `t` at `at`: across it, and up from what the run
+/// lies on.
+fn tie_frame(at: V3, t: V3) -> (V3, V3) {
+    let up = [0.0, 0.0, 1.0];
+    match unit(sub(up, scale(t, dot(up, t)))) {
+        Some(y) => (cross(y, t), y),
+        None => {
+            let f = crate::cable::square_frame(at, t);
+            (f.x, f.y)
+        }
+    }
+}
+
+/// Points over a tie round the wires `near` (as [`cable_tie`] makes it): the strap's outside, its
+/// head and its tail.
+fn tie_points(at: V3, t: V3, near: &[(V3, f64)]) -> Vec<V3> {
+    let (ex, ey) = tie_frame(at, t);
+    let c2: Vec<[f64; 2]> = near.iter().map(|(c, _)| [dot(sub(*c, at), ex), dot(sub(*c, at), ey)]).collect();
+    let k = tie_size(near);
+    let out = near.iter().map(|n| n.1).fold(0.0, f64::max) + 0.05 + k * TIE_THICK;
+    let mut flat: Vec<[f64; 2]> = hull_loop(&c2, out).into_iter().step_by(3).collect();
+    let max_y = c2.iter().map(|q| q[1]).fold(f64::NEG_INFINITY, f64::max);
+    let tops: Vec<f64> = c2.iter().filter(|q| q[1] > max_y - 0.3).map(|q| q[0]).collect();
+    let x = tops.iter().sum::<f64>() / tops.len().max(1) as f64;
+    for y in [0.4, 1.0, 1.6] {
+        flat.extend([-2.6, -1.3, 0.0, 1.3, 2.6, 3.7, 4.9].map(|dx| [x + k * dx, max_y + out + k * y]));
+    }
+    flat.iter()
+        .flat_map(|q| [-1.25, 0.0, 1.25].map(|l| add(add(at, scale(t, k * l)), add(scale(ex, q[0]), scale(ey, q[1])))))
+        .collect()
+}
+
+/// Whether a tie round the wires `near` at `at` (they go along `t`) keeps off the other cables:
+/// its strap all round them, its head on top.
+fn tie_clear(at: V3, t: V3, near: &[(V3, f64)], strangers: &[(Vec<V3>, f64)]) -> bool {
+    let k = tie_size(near);
+    let thick = k * TIE_THICK;
+    let head = [2.1 * k, 2.4 * k, 3.4 * k]; // along it, up from the strap, to the side
+    let top = near.iter().map(|(q, r)| q[2] + r).fold(f64::NEG_INFINITY, f64::max);
+    strangers.iter().all(|(pts, r)| {
+        pts.iter().all(|p| {
+            let along = dot(sub(*p, at), t).abs();
+            if along > head[0] + r + 0.3 {
+                return true;
+            }
+            let strap = near.iter().all(|(q, rn)| {
+                let d = sub(*p, *q);
+                let off = sub(d, scale(t, dot(d, t)));
+                crate::geom::norm(off) > rn + r + thick + 0.3
+            });
+            let d = sub(*p, at);
+            let flat = sub(d, scale(t, dot(d, t)));
+            let over = p[2] + r > top && p[2] - r < top + thick + head[1];
+            strap && !(over && flat[0].hypot(flat[1]) < head[2] + r)
+        })
+    })
+}
+
+/// The wires not in a run that lie against it at `at` all the same (on top of it, a little
+/// apart), going its way `t`: each one's nearest point and radius.
+fn alongside(
+    polys: &[Vec<V3>],
+    radii: &[f64],
+    members: &[usize],
+    at: V3,
+    t: V3,
+) -> Vec<(V3, f64)> {
+    (0..polys.len())
+        .filter(|j| !members.contains(j))
+        .filter_map(|j| {
+            let q = nearest_on(&polys[j], at).0;
+            let against = members.iter().any(|m| {
+                dist(nearest_on(&polys[*m], at).0, q) < radii[*m] + radii[j] + 1.5
+            });
+            // (Its way there: from its points a little before and after.)
+            let by: Vec<V3> = polys[j].iter().copied().filter(|p| dist(*p, q) < 3.0).collect();
+            let way = unit(sub(*by.last()?, *by.first()?))?;
+            (against && dot(way, t).abs() > 0.98).then_some((q, radii[j]))
+        })
+        .collect()
+}
+
 /// Round the wires at a place along a run: their middle there and how far out the furthest
 /// reaches (each wire's nearest point to `p`, and its radius).
 fn wrap_at(polys: &[Vec<V3>], radii: &[f64], members: &[usize], p: V3) -> (V3, f64) {
@@ -609,8 +709,8 @@ fn straight(pts: &[V3]) -> Option<(V3, V3)> {
         .then_some((a, b))
 }
 
-/// Where along a run (mm from its start) a band `width` wide goes, about every `spacing`: on a
-/// straight, a band's width in from each end; a band that would sit on a bend moves along to the
+/// Where along a run (mm from its start) a band `width` wide goes, by each end and no more than
+/// about `spacing` apart: on a straight, a band's width in from each end at least; a band that would sit on a bend moves along to the
 /// nearest straight (within half the spacing).
 fn band_places(center: &[V3], width: f64, spacing: f64) -> Vec<f64> {
     let total = poly_len(center);
@@ -619,12 +719,16 @@ fn band_places(center: &[V3], width: f64, spacing: f64) -> Vec<f64> {
     if last < first {
         return Vec::new();
     }
-    // (Every `spacing`, centered on the run: half a spacing in from each end, or as near as the
-    // run allows.)
-    let n = ((total / spacing).floor() as usize).max(1);
-    let lead = ((total - (n - 1) as f64 * spacing) / 2.0).max(first);
+    // (One by each end, where the wires come together and where they part, and between those no
+    // further apart than `spacing`; on a run too short for two, one in the middle.)
+    let lead = 2.5 * width;
+    let n = if total >= 10.0 * width {
+        ((total - 2.0 * lead) / spacing).ceil().max(1.0) as usize + 1
+    } else {
+        1
+    };
     let gap = if n > 1 {
-        ((total - 2.0 * lead).max(0.0) / (n - 1) as f64).min(spacing)
+        (total - 2.0 * lead) / (n - 1) as f64
     } else {
         0.0
     };
@@ -1001,7 +1105,7 @@ fn spiral_band_tight(
             top,
             s.clamp(0.0, total),
             phi,
-            outline(s.clamp(0.0, total), top + phi) + thick / 2.0 + 0.05,
+            outline(s.clamp(0.0, total), top + phi) + thick / 2.0 + 0.12,
         )
     };
     // The pieces: (from, to along the run, the run's way there).
@@ -1025,8 +1129,8 @@ fn spiral_band_tight(
         }
         s += len;
     }
-    // (Half a band in from each end of the run.)
-    let (lo, hi) = (width / 2.0, total - width / 2.0);
+    // (A band and a half in from each end of the run: past where the wires part.)
+    let (lo, hi) = (1.5 * width, total - 1.5 * width);
     let mut features = Vec::new();
     let mut bodies = Vec::new();
     let mut k = 0;
@@ -1041,9 +1145,12 @@ fn spiral_band_tight(
         let raw: Vec<V3> = (0..=n)
             .map(|j| at(a + (b - a) * j as f64 / n as f64))
             .collect();
-        let mut m = resample(&raw, 0.8);
+        // (Closer round thin wires: as many to a turn.)
+        let around: f64 = raw.windows(2).map(|w| dist(w[0], w[1])).sum::<f64>() * pitch / (b - a);
+        let step = (around / 18.0).clamp(0.3, 0.8);
+        let mut m = resample(&raw, step);
         let nm = m.len();
-        if nm > 3 && dist(m[nm - 1], m[nm - 2]) < 0.3 {
+        if nm > 3 && dist(m[nm - 1], m[nm - 2]) < 0.4 * step {
             m.remove(nm - 2);
         }
         if m.len() < 4 {
@@ -1138,16 +1245,10 @@ fn cable_tie(
     t: V3,
     near: &[(V3, f64)],
 ) -> Result<(Vec<u64>, Vec<String>)> {
-    const WIDTH: f64 = 2.5;
-    const THICK: f64 = 1.1;
-    let f = crate::cable::square_frame(at, t);
+    let k = tie_size(near);
+    let (width, thick) = (2.5 * k, TIE_THICK * k);
     // "Up" in the tie's plane: away from what the run lies on.
-    let up = [0.0, 0.0, 1.0];
-    let flat = sub(up, scale(t, dot(up, t)));
-    let (ex, ey) = match unit(flat) {
-        Some(y) => (cross(y, t), y),
-        None => (f.x, f.y),
-    };
+    let (ex, ey) = tie_frame(at, t);
     let r_wire = near.iter().map(|(_, r)| *r).fold(0.0, f64::max);
     let c2: Vec<[f64; 2]> = near
         .iter()
@@ -1156,7 +1257,7 @@ fn cable_tie(
             [dot(d, ex), dot(d, ey)]
         })
         .collect();
-    let out = r_wire + 0.05 + THICK / 2.0;
+    let out = r_wire + 0.05 + thick / 2.0;
     let to3 = |q: [f64; 2]| add(at, add(scale(ex, q[0]), scale(ey, q[1])));
     // The strap: round the hull (an arc `out` round each wire at its corners, straight between),
     // from under the head round to under it again (its end goes into the head), as one smooth
@@ -1183,7 +1284,7 @@ fn cable_tie(
     strap.push(strap[0]);
     let strap = resample(&strap, 0.4);
     let total: f64 = strap.windows(2).map(|w| dist(w[0], w[1])).sum();
-    let keep = (total - 1.6).max(total * 0.8);
+    let keep = (total - 1.6 * k).max(total * 0.8);
     let mut acc = 0.0;
     let mut cut: Vec<V3> = vec![strap[0]];
     for w in strap.windows(2) {
@@ -1228,7 +1329,7 @@ fn cable_tie(
     let profile = get_u64(&sk, "sketch", "sketch.create")?;
     h.run(
         "sketch.rectangle.center",
-        &json!({"center": [0.0, 0.0], "corner": [THICK / 2.0, WIDTH / 2.0]}),
+        &json!({"center": [0.0, 0.0], "corner": [thick / 2.0, width / 2.0]}),
     )?;
     h.run("sketch.finish", &json!({}))?;
     hide_sketches(h, &[route_sketch, profile])?;
@@ -1245,9 +1346,9 @@ fn cable_tie(
     ];
     let mut bodies = strings(&r, "created_bodies");
     // The head: on top, a block rounded across, the strap's tail out of it to one side.
-    let top_y = max_y + out + THICK / 2.0;
+    let top_y = max_y + out + thick / 2.0;
     let top_x = head_x;
-    let (hw, hh, hl) = (2.6, 1.8, 4.2);
+    let (hw, hh, hl) = (2.6 * k, 1.8 * k, 4.2 * k);
     let base = to3([top_x, top_y - 0.2]);
     let hs = h.run("sketch.create", &json!({"plane": {"origin": add(base, scale(t, -hl / 2.0)), "x_dir": ex, "y_dir": ey}, "name": format!("{name} head profile")}))?;
     let head_sketch = get_u64(&hs, "sketch", "sketch.create")?;
@@ -1267,59 +1368,71 @@ fn cable_tie(
     let tail_sketch = get_u64(&ts, "sketch", "sketch.create")?;
     h.run(
         "sketch.rectangle.center",
-        &json!({"center": [0.0, 0.0], "corner": [THICK / 2.0, WIDTH / 2.0]}),
+        &json!({"center": [0.0, 0.0], "corner": [thick / 2.0, width / 2.0]}),
     )?;
     h.run("sketch.finish", &json!({}))?;
     hide_sketches(h, &[tail_sketch])?;
-    let r = h.run("solid.extrude", &json!({"sketch": tail_sketch, "profiles": [{"point": [0.0, 0.0]}], "exact_regions": true, "distance": 2.5, "operation": "new", "name": tail_name, "body_name": tail_name}))?;
+    let r = h.run("solid.extrude", &json!({"sketch": tail_sketch, "profiles": [{"point": [0.0, 0.0]}], "exact_regions": true, "distance": 2.5 * k, "operation": "new", "name": tail_name, "body_name": tail_name}))?;
     features.extend([tail_sketch, get_u64(&r, "feature", "solid.extrude")?]);
     bodies.extend(strings(&r, "created_bodies"));
     Ok((features, bodies))
 }
 
-/// Take down any dress over any of these cables (Bunch lays them again: a dress made round
-/// them as they were no longer fits). Its features, by name: "<Style> over <cables>...". The
-/// dresses taken down, by name.
-pub fn remove_dress_over(h: &mut dyn Host, tags: &[String]) -> Result<Vec<String>> {
-    let styles = [
-        Style::Jacket,
-        Style::Thread,
-        Style::Tape,
-        Style::Ties,
-        Style::Sleeve,
-    ];
-    // Whether `list` (after "over ") names `tag` (not "Cable 1" in "Cable 12").
-    let names_tag = |list: &str, tag: &str| {
+/// The dress styles, as a dress's features are named.
+const STYLES: [Style; 5] = [
+    Style::Jacket,
+    Style::Thread,
+    Style::Tape,
+    Style::Ties,
+    Style::Sleeve,
+];
+
+/// The dress a feature named `name` is of, "<Style> over <cables>...", and which of the cables
+/// `known` it's over.
+fn dress_of(name: &str, known: &[String]) -> Option<(Style, Vec<String>)> {
+    let (st, list) = STYLES.into_iter().find_map(|st| {
+        name.strip_prefix(&format!("{} over ", st.title()))
+            .map(|rest| (st, rest))
+    })?;
+    // (Not "Cable 1" in "Cable 12".)
+    let names_tag = |tag: &str| {
         list.match_indices(tag).any(|(i, _)| {
             let after = list[i + tag.len()..].chars().next();
             let before_ok = i == 0 || list[..i].ends_with(", ");
             before_ok && !after.is_some_and(|c| c.is_ascii_digit())
         })
     };
+    let mut over: Vec<(usize, String)> = known
+        .iter()
+        .filter(|t| names_tag(t))
+        .map(|t| (list.find(t.as_str()).unwrap_or(0), t.clone()))
+        .collect();
+    over.sort();
+    Some((st, over.into_iter().map(|x| x.1).collect()))
+}
+
+/// Take down any dress over any of these cables (Bunch lays them again: a dress made round
+/// them as they were no longer fits), or, `within`, only those over none but these (Dress puts
+/// another in its place). The dresses taken down, by name.
+pub fn remove_dress_over(h: &mut dyn Host, tags: &[String], within: bool) -> Result<Vec<String>> {
+    let mut known: Vec<String> = Document::load(h)?.cables.iter().map(|c| c.tag.clone()).collect();
+    known.extend(tags.iter().filter(|t| !known.contains(t)).cloned().collect::<Vec<_>>());
     let mut ids = Vec::new();
     let mut dresses: Vec<String> = Vec::new();
     for (id, name) in crate::cable::timeline(h)? {
-        for st in styles {
-            let Some(rest) = name.strip_prefix(&format!("{} over ", st.title())) else {
-                continue;
-            };
-            if tags.iter().any(|t| names_tag(rest, t)) {
-                ids.push(id);
-                // (The dress's own name: its list of cables, without its pieces' suffixes.)
-                let mut list: Vec<String> = Vec::new();
-                for part in rest.split(", ") {
-                    let mut w = part.split(' ');
-                    match (w.next(), w.next()) {
-                        (Some("Cable"), Some(n)) if n.chars().all(|c| c.is_ascii_digit()) => {
-                            list.push(format!("Cable {n}"))
-                        }
-                        _ => break,
-                    }
-                }
-                let label = format!("{} over {}", st.title(), list.join(", "));
-                if !dresses.contains(&label) {
-                    dresses.push(label);
-                }
+        let Some((st, over)) = dress_of(&name, &known) else {
+            continue;
+        };
+        let takes = if within {
+            !over.is_empty() && over.iter().all(|t| tags.contains(t))
+        } else {
+            over.iter().any(|t| tags.contains(t))
+        };
+        if takes {
+            ids.push(id);
+            let label = format!("{} over {}", st.title(), over.join(", "));
+            if !dresses.contains(&label) {
+                dresses.push(label);
             }
         }
     }
@@ -1387,6 +1500,8 @@ pub fn dress(h: &mut dyn Host, p: &Value) -> Result<Value> {
         .and_then(Value::as_f64)
         .unwrap_or(50.0)
         .max(10.0);
+    // (A dress they have already comes off first: this one goes in its place.)
+    let replaced = remove_dress_over(h, &tags, true)?;
     let doc = Document::load(h)?;
     let recs: Vec<CableRecord> = tags
         .iter()
@@ -1399,6 +1514,15 @@ pub fn dress(h: &mut dyn Host, p: &Value) -> Result<Value> {
         radii.push(rec.outside / 2.0);
     }
     let runs = shared_runs(&polys, &radii, style == Style::Jacket);
+    // (The cables that aren't in it: a tie keeps off those.)
+    let mut strangers: Vec<(Vec<V3>, f64)> = Vec::new();
+    if style == Style::Ties {
+        for rec in doc.cables.iter().filter(|c| !tags.contains(&c.tag)) {
+            if let Ok(pts) = route_points(h, rec) {
+                strangers.push((pts, rec.outside / 2.0));
+            }
+        }
+    }
     // Not in a wire duct: there the wires lie loose, the duct holding them (and a tie or a wrap
     // round them would go through its fingers). Only the stretches out in the open.
     let near: Vec<V3> = polys
@@ -1406,7 +1530,8 @@ pub fn dress(h: &mut dyn Host, p: &Value) -> Result<Value> {
         .flat_map(|p| [p.first().copied(), p.last().copied()])
         .flatten()
         .collect();
-    let ducts: Vec<(V3, V3)> = crate::cable::part_probe(h, "", &near)?.channels().to_vec();
+    let parts = crate::cable::part_probe(h, "", &near)?;
+    let ducts: Vec<(V3, V3)> = parts.channels().to_vec();
     let ducted = !runs.is_empty();
     let runs = outside_ducts(runs, &ducts);
     if ducted && runs.is_empty() {
@@ -1491,7 +1616,9 @@ pub fn dress(h: &mut dyn Host, p: &Value) -> Result<Value> {
                 // Its bends no tighter than it can be swept round.
                 // (Its corners rounded at least that wide where there's room: a jacket over wires
                 // that turn tightly together turns a little wider than they do.)
-                let Some((pts, rs)) = run_corners(&run.center, 1.5 * r_out) else {
+                // (From just past where the wires come together to just before they part.)
+                let run_in = run_part(&run.center, r_out, len - r_out);
+                let Some((pts, rs)) = run_corners(&run_in, 1.5 * r_out) else {
                     continue;
                 };
                 let rs: Vec<f64> = rs.iter().map(|r| r.max(1.3 * r_out)).collect();
@@ -1561,7 +1688,50 @@ pub fn dress(h: &mut dyn Host, p: &Value) -> Result<Value> {
                         style.id()
                     ));
                 }
+                let total = poly_len(&run.center);
                 for s in places {
+                    // (A tie moves along, up to half way to the next, off a part or a wire that
+                    // isn't in it. Off a part nowhere, lying on the floor: where it was to go.)
+                    let mut s = s;
+                    if style == Style::Ties {
+                        let mut first = None;
+                        let mut clear = None;
+                        let by = (0..=(spacing / 2.0) as usize).map(|d| d as f64);
+                        for x in by.flat_map(|d| [s + d, s - d]) {
+                            if x < width || x > total - width {
+                                continue;
+                            }
+                            let ends = straight(&run_part(&run.center, x - width / 2.0, x + width / 2.0));
+                            let Some((a, b)) = ends else { continue };
+                            let Some(t) = unit(sub(b, a)) else { continue };
+                            let at = lerp(a, b, 0.5);
+                            let mut near: Vec<(V3, f64)> = run
+                                .members
+                                .iter()
+                                .map(|m| (nearest_on(&polys[*m], at).0, radii[*m]))
+                                .collect();
+                            near.extend(alongside(&polys, &radii, &run.members, at, t));
+                            if !tie_clear(at, t, &near, &strangers) {
+                                continue;
+                            }
+                            first = first.or(Some(x));
+                            let mut space = crate::cable::ProbeSpace {
+                                probe: &parts,
+                                h: &mut *h,
+                                exact_near: Vec::new(),
+                                exact_within: f64::INFINITY,
+                            };
+                            let ask = tie_points(at, t, &near);
+                            if !crate::grid::Space::inside_exact(&mut space, &ask)?.contains(&true) {
+                                clear = Some(x);
+                                break;
+                            }
+                        }
+                        match clear.or(first) {
+                            Some(x) => s = x,
+                            None => continue,
+                        }
+                    }
                     let Some((a, b)) =
                         straight(&run_part(&run.center, s - width / 2.0, s + width / 2.0))
                     else {
@@ -1578,11 +1748,14 @@ pub fn dress(h: &mut dyn Host, p: &Value) -> Result<Value> {
                         // A strap pulled tight round the wires where it sits, a head on top.
                         let Some(t) = unit(sub(b, a)) else { continue };
                         let at = lerp(a, b, 0.5);
-                        let near: Vec<(V3, f64)> = run
+                        let mut near: Vec<(V3, f64)> = run
                             .members
                             .iter()
                             .map(|m| (nearest_on(&polys[*m], at).0, radii[*m]))
                             .collect();
+                        // (And any other of them lying against those there, on top of them.)
+                        let on = alongside(&polys, &radii, &run.members, at, t);
+                        near.extend(on);
                         // (Only where they lie together: each touching another.)
                         let apart = near.iter().enumerate().any(|(i, (qi, ri))| {
                             !near
@@ -1617,12 +1790,14 @@ pub fn dress(h: &mut dyn Host, p: &Value) -> Result<Value> {
             }
             Style::Thread | Style::Sleeve => {
                 // Twine 0.6 mm laced with a lock stitch every so often; spiral wrap a flat band
-                // 0.5 mm thick, 5 mm wide, 8 mm a turn. Each one piece along the run, broken only
+                // sized to the bundle (the small sizes are narrow and thin), up to 0.5 mm thick,
+                // 5 mm wide, 8 mm a turn. Each one piece along the run, broken only
                 // at a bend too tight for it to go round (it would fold through itself inside it).
+                let band = (1.2 * run.radius).clamp(1.4, 5.0);
                 let (d, pitch) = if style == Style::Thread {
                     (0.6, 8.0)
                 } else {
-                    (0.5, 8.0)
+                    ((0.1 * band).max(0.25), 1.5 * band)
                 };
                 if len < 2.0 * pitch {
                     continue;
@@ -1783,7 +1958,7 @@ pub fn dress(h: &mut dyn Host, p: &Value) -> Result<Value> {
                                 ds,
                                 &smooth,
                                 d,
-                                5.0,
+                                band,
                                 pitch,
                             )?;
                             features.extend(f);
@@ -1823,7 +1998,7 @@ pub fn dress(h: &mut dyn Host, p: &Value) -> Result<Value> {
     )?;
     place.leave(h)?;
     Ok(
-        json!({"dressed": tags, "style": style.id(), "runs": together(&runs), "bodies": bodies, "notes": notes}),
+        json!({"dressed": tags, "style": style.id(), "runs": together(&runs), "bodies": bodies, "notes": notes, "replaced": replaced}),
     )
 }
 
@@ -1916,6 +2091,47 @@ mod tests {
         }
         // One spline starts where the last ends.
         assert!(dist(ctrl[0][ctrl[0].len() - 1], ctrl[1][0]) < 1e-9);
+    }
+
+    #[test]
+    fn a_dress_is_told_by_the_cables_it_is_over() {
+        let known: Vec<String> = ["W1 1", "W1 12", "W2 1"].map(String::from).to_vec();
+        let of = |st: Style, list: &str| dress_of(&format!("{} over {list}", st.title()), &known);
+        let (_, over) = of(Style::Ties, "W2 1, W1 12 tie 3 head").expect("a dress");
+        assert_eq!(over, ["W2 1", "W1 12"]);
+        assert!(dress_of("W1 1 route", &known).is_none());
+    }
+
+    #[test]
+    fn a_tie_fits_its_bundle() {
+        assert!(tie_scale(1.5) < 0.7 && tie_scale(4.0) == 1.0 && tie_scale(20.0) == 1.5);
+    }
+
+    #[test]
+    fn a_tie_keeps_off_a_wire_that_isnt_in_it() {
+        let near = [([30.0, 0.0, 3.0], 1.0), ([30.0, 2.1, 3.0], 1.0)];
+        let (at, t) = ([30.0, 1.0, 3.0], [1.0, 0.0, 0.0]);
+        let clear = |pts: Vec<V3>| tie_clear(at, t, &near, &[(pts, 1.0)]);
+        // Over it where it goes; the same further along; and beside it, close and not.
+        assert!(!clear(line([30.0, -20.0, 5.6], [30.0, 20.0, 5.6])));
+        assert!(clear(line([38.0, -20.0, 5.6], [38.0, 20.0, 5.6])));
+        assert!(!clear(line([0.0, 4.6, 3.0], [60.0, 4.6, 3.0])));
+        assert!(clear(line([0.0, 8.0, 3.0], [60.0, 8.0, 3.0])));
+    }
+
+    #[test]
+    fn a_wire_on_top_of_a_run_is_tied_with_it() {
+        let polys = vec![
+            line([0.0, 0.0, 0.0], [60.0, 0.0, 0.0]),
+            line([0.0, 2.1, 0.0], [60.0, 2.1, 0.0]),
+            line([0.0, 1.0, 2.6], [60.0, 1.0, 2.6]),
+            // (Crossing over them, and well away.)
+            line([30.0, -20.0, 2.6], [30.0, 20.0, 2.6]),
+            line([0.0, 9.0, 0.0], [60.0, 9.0, 0.0]),
+        ];
+        let on = alongside(&polys, &[1.0; 5], &[0, 1], [30.0, 1.0, 0.0], [1.0, 0.0, 0.0]);
+        assert_eq!(on.len(), 1, "{on:?}");
+        assert!((on[0].0[2] - 2.6).abs() < 1e-6);
     }
 
     #[test]

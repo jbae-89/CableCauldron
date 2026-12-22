@@ -762,11 +762,32 @@ pub fn insert(h: &mut dyn Host, p: &Value) -> Result<Value> {
         prefs.insert = insert;
         prefs.planes = route_planes(h, p)?;
         crate::grid::set_prefs(prefs.clone());
-        let first = plan_insert(h, &spec, &ends, &lay_on, length, &tag, leads)?;
+        // (It may have wires in its duct moved over, where that saves crossings: laid again
+        // round it, as those in its way are.)
+        crate::pathways::NO_MOVES.with(|n| n.set(false));
+        let first = plan_insert(h, &spec, &ends, &lay_on, length, &tag, leads);
+        crate::pathways::NO_MOVES.with(|n| n.set(true));
+        let first = first?;
+        let moves = if ON_PATHWAYS.with(|g| g.get()) {
+            crate::pathways::MOVES.with(|m| std::mem::take(&mut *m.borrow_mut()))
+        } else {
+            Vec::new()
+        };
+        if !moves.is_empty() {
+            h.log(&format!("insert: {} moved over in its duct", moves.join(", ")));
+            boxed_leads = Some(leads);
+        }
+        reroute = moves;
         // Boxed in by the cables already there (one laid right across its way out of its
         // terminal): planned again as if they weren't; if that finds it a proper route, it's
         // laid there and the ones in its way are laid again after, round it.
-        let others: Vec<String> = doc.cables.iter().map(|c| c.tag.clone()).collect();
+        // (Only those that can be: not a harness, nor a cable broken out, its cores where they are.)
+        let others: Vec<String> = doc
+            .cables
+            .iter()
+            .filter(|c| !c.bunched && c.strip.extra.iter().all(|x| x.run.is_empty()))
+            .map(|c| c.tag.clone())
+            .collect();
         if GRID_FELL_BACK.with(|f| f.get()) && !others.is_empty() && prefs.trunk.is_none() {
             let mut alone = prefs.clone();
             alone.ignore = others;
@@ -848,13 +869,6 @@ pub fn insert(h: &mut dyn Host, p: &Value) -> Result<Value> {
             Ok(first)
         }
     };
-    // Its duct packed again (no room for it in order among the wires there): the ones whose
-    // lanes moved, to lay again in them.
-    let repack: Vec<crate::pathways::LaneAssign> = if ON_PATHWAYS.with(|g| g.get()) {
-        crate::pathways::REPACKED.with(|x| std::mem::take(&mut *x.borrow_mut()))
-    } else {
-        Vec::new()
-    };
     // (Tests: the route as planned, nothing built.)
     if p.get("plan_only").and_then(Value::as_bool) == Some(true)
         && let Ok((plan, hits, _)) = &planned
@@ -923,7 +937,7 @@ pub fn insert(h: &mut dyn Host, p: &Value) -> Result<Value> {
                 }
                 other => {
                     other?;
-                    relaid_notes.push(format!("{} was in its way: laid again round it", rec.tag));
+                    relaid_notes.push(format!("{} moved over: laid again round it", rec.tag));
                 }
             }
         }
@@ -937,69 +951,6 @@ pub fn insert(h: &mut dyn Host, p: &Value) -> Result<Value> {
             planned = Ok(plan_insert(h, &spec, &ends, &lay_on, length, &tag, leads)?);
             relaid_notes.push("planned again round the ones that stayed".into());
         }
-    }
-    // The duct packed again: each wire whose lane moved is laid again in its new one, so they all
-    // lie in order (none crossing another where it leaves the duct).
-    let movers: Vec<String> = {
-        let mut m: Vec<String> = repack
-            .iter()
-            .map(|a| a.tag.clone())
-            .filter(|t| *t != tag && !reroute.contains(t))
-            .collect();
-        m.sort();
-        m.dedup();
-        m.retain(|t| doc.cables.iter().any(|c| &c.tag == t && !c.bunched));
-        m
-    };
-    if !movers.is_empty()
-        && let Ok((plan, _, _)) = &planned
-    {
-        let mine: Vec<V3> = plan
-            .pieces
-            .iter()
-            .flat_map(|p| (0..=8).map(move |k| p.at(k as f64 / 8.0).0))
-            .collect();
-        let mine = crate::dress::resample(&mine, 1.0);
-        let r_new = Section::new(&spec).outside() / 2.0;
-        let saved = crate::grid::prefs();
-        h.log(&format!(
-            "insert: no room in order in its duct: {} laid again in new lanes",
-            movers.join(", ")
-        ));
-        crate::pathways::ASSIGNED.with(|a| *a.borrow_mut() = repack.clone());
-        for t in &movers {
-            let Some(rec) = doc.cables.iter().find(|c| &c.tag == t).cloned() else {
-                continue;
-            };
-            let Some(body) = crate::object::any_live_body(h, &rec)? else {
-                continue;
-            };
-            crate::grid::set_prefs(crate::grid::Prefs {
-                extra_lanes: vec![(mine.clone(), r_new)],
-                ..saved.clone()
-            });
-            KEEP_IF_FALLBACK.with(|f| f.set(true));
-            let r = edit(
-                h,
-                &json!({"cable": [{"type": "body", "name": body}], "replan": true}),
-            );
-            KEEP_IF_FALLBACK.with(|f| f.set(false));
-            crate::grid::set_prefs(saved.clone());
-            match r {
-                Err(Error::Unsupported(why)) if why.contains(KEPT) => {
-                    relaid_notes.push(format!(
-                        "{t}: its lane moved, but it couldn't be laid again there: left as it was"
-                    ));
-                }
-                Err(e) => {
-                    crate::pathways::ASSIGNED.with(|a| a.borrow_mut().clear());
-                    return Err(e);
-                }
-                Ok(_) => relaid_notes.push(format!("{t} laid again in a new lane, in order")),
-            }
-        }
-        crate::pathways::ASSIGNED.with(|a| a.borrow_mut().clear());
-        doc = Document::load(h)?;
     }
     let place = if options.component {
         Some(cable::Place::enter_new(h, &tag)?)
@@ -1815,8 +1766,8 @@ fn plan_insert(
     ON_GRID.with(|g| g.set(false));
     ON_PATHWAYS.with(|g| g.set(false));
     PLACEHOLDER.with(|p| p.set(false));
-    crate::pathways::PLANNING.with(|t| *t.borrow_mut() = tag.to_string());
-    crate::pathways::REPACKED.with(|x| x.borrow_mut().clear());
+    crate::grid::NET_TRY.with(|n| n.set(true));
+    crate::pathways::MOVES.with(|m| m.borrow_mut().clear());
     let depth = crate::grid::prefs().insert;
     let sec = Section::new(spec);
     let above = cable::insert_min_lead("crimp", &sec);
@@ -2334,6 +2285,28 @@ fn split_hairpins_like(pts: &[V3]) -> Vec<V3> {
     pts.to_vec()
 }
 
+/// Where a run from `a` to `b` can hop over the wires that cross it: one point off the straight
+/// between them, the lowest first; up, then (nothing clear that way) to either side.
+fn hops_over(a: V3, b: V3, outside: f64) -> Vec<V3> {
+    let Some(along) = unit(sub(b, a)) else {
+        return Vec::new();
+    };
+    let level = if along[2].abs() < 0.9 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] };
+    let Some(up) = unit(sub(level, scale(along, crate::geom::dot(level, along)))) else {
+        return Vec::new();
+    };
+    let side = crate::geom::cross(along, up);
+    let mut out = Vec::new();
+    for way in [up, side, scale(side, -1.0)] {
+        for high in [1.2, 1.8, 2.5, 3.5] {
+            for t in [0.5, 0.35, 0.65] {
+                out.push(add(add(a, scale(sub(b, a), t)), scale(way, high * outside)));
+            }
+        }
+    }
+    out
+}
+
 fn plan_insert_inner(
     h: &mut dyn Host,
     spec: &CableSpec,
@@ -2442,17 +2415,35 @@ fn plan_insert_inner(
     {
         let base = |e: &route::End, i: usize| lead(e, i).max(section.outside());
         let mut best: Option<route::Plan> = None;
-        for k in [0.0, 1.0, 2.0, 3.0, 4.5, 6.0] {
-            let tip = |e: &route::End, i: usize| {
-                e.out
-                    .map_or(e.at, |o| add(e.at, scale(o, base(e, i) + k * bends.radius)))
-            };
-            let pts = vec![a.at, tip(&a, 0), tip(&b, 1), b.at];
+        let tip = |e: &route::End, i: usize, k: f64| {
+            e.out
+                .map_or(e.at, |o| add(e.at, scale(o, base(e, i) + k * bends.radius)))
+        };
+        // Straight across first; then, where only other wires are in its way (two that must
+        // cross between ends a few wires apart), over them in one low hop, the lowest that clears.
+        let mut tried: Vec<(bool, Vec<V3>)> = [0.0, 1.0, 2.0, 3.0, 4.5, 6.0]
+            .iter()
+            .map(|k| (false, vec![a.at, tip(&a, 0, *k), tip(&b, 1, *k), b.at]))
+            .collect();
+        tried.extend(
+            hops_over(tip(&a, 0, 0.0), tip(&b, 1, 0.0), section.outside())
+                .into_iter()
+                .map(|m| (true, vec![a.at, tip(&a, 0, 0.0), m, tip(&b, 1, 0.0), b.at])),
+        );
+        let mut only_wires = false;
+        let mut why: Vec<String> = Vec::new();
+        for (hop, pts) in tried {
+            if hop && (best.is_some() || !only_wires) {
+                break;
+            }
             let plan = route::plan_from_corners(&pts, bends);
             if plan.pieces.is_empty()
                 || plan.min_radius < (0.45 * bends.radius).max(bends.hard)
                 || best.as_ref().is_some_and(|b| b.length <= plan.length)
             {
+                if best.is_none() {
+                    why.push(format!("bend {:.1}", plan.min_radius));
+                }
                 continue;
             }
             // Each end's strip on its straight (a cut in a bend, or past the wire, can't be made).
@@ -2463,6 +2454,7 @@ fn plan_insert_inner(
             if straight(plan.pieces.first()) < leads[0] + 0.5
                 || straight(plan.pieces.last()) < leads[1] + 0.5
             {
+                why.push("lead".to_string());
                 continue;
             }
             let skip = (1.5 * section.outside()).min(plan.length / 4.0);
@@ -2482,12 +2474,22 @@ fn plan_insert_inner(
             if hits.is_empty() {
                 LAST_CORNERS.with(|c| *c.borrow_mut() = pts.clone());
                 best = Some(plan);
+            } else {
+                why.push(hits.join("+"));
+                only_wires |= hits.iter().all(|x| probe.is_cable(x));
             }
+        }
+        if best.is_none() {
+            why.dedup();
+            h.log(&format!("no direct way: {}", why.join(", ")));
         }
         if let Some(plan) = best {
             // Other cables near: the grid may find a way that runs with them (dressed together),
             // which can be better though longer: weighed below.
-            if probe.cable_routes().is_empty() {
+            let on: Vec<V3> = plan.pieces.iter().flat_map(|p| (0..=8).map(move |k| p.at(k as f64 / 8.0).0)).collect();
+            if !probe.cable_routes().iter().any(|(route, _)| {
+                route.windows(2).any(|w| on.iter().any(|p| crate::geom::dist_to_segment(*p, w[0], w[1]) < 15.0))
+            }) {
                 h.log(&format!("direct: {:.0} mm", plan.length));
                 return Ok((plan, Vec::new(), leads));
             }
@@ -3231,6 +3233,8 @@ fn plan_insert_inner(
                 };
                 // The tight route first, then the grid's own: the first that rounds its corners and
                 // meets nothing. Only other cables met: tried again keeping further off them.
+                let on_net = crate::grid::NET_ROUTE.with(|r| r.get());
+                let moving = crate::pathways::MOVES.with(|m| m.borrow().clone());
                 let mut cables_only = false;
                 let n_candidates = candidates.len();
                 let mut unroundable = 0usize;
@@ -3312,19 +3316,25 @@ fn plan_insert_inner(
                             }
                         }
                     }
-                    let hits = cable::ProbeSpace {
+                    let mut hits = cable::ProbeSpace {
                         probe: &probe,
                         h: &mut *h,
                         exact_near: vec![a.at, b.at],
-                        exact_within: 15.0,
+                        // (One laid along the floor went by the parts' true shapes.)
+                        exact_within: if on_net { f64::INFINITY } else { 15.0 },
                     }
                     .hits(&pts, 0.5 * section.outside() + 1.0)?;
-                    h.log(&format!("grid: passes through {hits:?}"));
+                    // (Those that will move over for it aren't in its way.)
+                    if on_net {
+                        hits.retain(|x| !moving.contains(x));
+                    }
+                    h.log(&format!(
+                        "{}: passes through {hits:?}",
+                        if on_net { "pathways" } else { "grid" }
+                    ));
                     if hits.is_empty() {
                         ON_GRID.with(|g| g.set(true));
-                        let net = crate::grid::NET_ROUTE
-                            .with(|r| r.borrow().as_ref().is_some_and(|n| n == &points));
-                        ON_PATHWAYS.with(|g| g.set(net));
+                        ON_PATHWAYS.with(|g| g.set(on_net));
                     }
                     if !hits.is_empty() {
                         let at = cable::ProbeSpace {
@@ -3343,6 +3353,7 @@ fn plan_insert_inner(
                             at.map(|p| p.map(|x| (x * 10.0).round() / 10.0))
                         ));
                         if let Some(p) = at
+                            && !on_net
                             && hits.iter().any(|x| !probe.is_cable(x))
                             && avoid.len() < 4
                             && dist(p, a.at) > 2.0 * section.outside()
@@ -3354,7 +3365,20 @@ fn plan_insert_inner(
                     }
                     // A direct route (or one beside a harness) only when it's square: shorter
                     // alone is no reason to take one slanting over the parts (and a slanted
-                    // kink is more than SolidCraft's split can cut).
+                    // kink is more than SolidCraft's split can cut). Between terminals that are
+                    // turned themselves, the slanted one is the tidy one.
+                    let turned = [&a, &b].iter().any(|e| {
+                        e.out.is_some_and(|d| d.iter().all(|x| x.abs() < 0.999))
+                    });
+                    // (Likewise a lead between two boards' tops, where the way round is a quarter
+                    // as long again: down between them and back up is no neater.)
+                    let tops = [&a, &b]
+                        .iter()
+                        .all(|e| e.out.is_some_and(|d| d[2] > 0.9));
+                    // (And a short one from a board's top to a terminal close by, over a wire
+                    // between them if it must: no need to go down to the floor for that.)
+                    let short = dist(a.at, b.at) < 24.0 * section.outside()
+                        && [&a, &b].iter().any(|e| e.out.is_some_and(|d| d[2] > 0.9));
                     let square = |pl: &route::Plan| {
                         pl.pieces.iter().all(|p| match p {
                             route::Piece::Line { a, b } => {
@@ -3385,8 +3409,13 @@ fn plan_insert_inner(
                         };
                         if let Some(d) = direct.take() {
                             if worth(&d) <= worth(&plan)
-                                && square(&d)
-                                && top(&d) <= top(&plan) + 1.0
+                                && (turned
+                                    || square(&d)
+                                    || ((tops || short) && 1.25 * d.length < plan.length))
+                                && top(&d)
+                                    <= top(&plan)
+                                        + 1.0
+                                        + if tops || short { 3.5 * section.outside() } else { 0.0 }
                             {
                                 h.log(&format!(
                                     "direct: {:.0} mm (worth {:.0}; the grid's {:.0})",
@@ -3401,12 +3430,15 @@ fn plan_insert_inner(
                         return Ok((plan, Vec::new(), leads));
                     }
                     cables_only = hits.iter().all(|x| probe.is_cable(x));
-                    let is_net = crate::grid::NET_ROUTE
-                        .with(|r| r.borrow().as_ref().is_some_and(|n| n == &points));
-                    let slot = if is_net { &mut best_net } else { &mut best_effort };
+                    let slot = if on_net { &mut best_net } else { &mut best_effort };
                     if cables_only && slot.as_ref().is_none_or(|(_, hs)| hits.len() < hs.len()) {
                         *slot = Some((plan.clone(), hits.clone()));
                     }
+                }
+                if on_net {
+                    // (None of the pathways' passed: the grid now, from the start.)
+                    tries -= 1;
+                    continue;
                 }
                 if retry_same_gap {
                     continue;
@@ -3794,7 +3826,10 @@ pub fn rebuild(
             }
             other => other,
         })?;
-        if KEEP_IF_FALLBACK.with(|f| f.get()) && GRID_FELL_BACK.with(|f| f.get()) {
+        if KEEP_IF_FALLBACK.with(|f| f.get())
+            && (GRID_FELL_BACK.with(|f| f.get())
+                || crate::grid::ONLY_NET.with(|n| n.get()) && !ON_PATHWAYS.with(|g| g.get()))
+        {
             return Err(Error::unsupported(format!(
                 "{KEPT} {} couldn't be laid on the grid",
                 rec.tag
@@ -4292,7 +4327,7 @@ pub fn bunch(h: &mut dyn Host, p: &Value) -> Result<Value> {
     let tags = picked_tags(h, p, "bunch")?;
     // A dress made round them as they were won't fit them laid again: taken down first (Dress
     // them again after).
-    let undressed = crate::dress::remove_dress_over(h, &tags)?;
+    let undressed = crate::dress::remove_dress_over(h, &tags, false)?;
     let out = bunch_tags(h, tags.clone(), 0.4, 0.0)?;
     // (They're a harness now: later wires going their way join them.)
     let mut doc = Document::load(h)?;
@@ -4301,6 +4336,43 @@ pub fn bunch(h: &mut dyn Host, p: &Value) -> Result<Value> {
     }
     doc.save(h)?;
     let mut reply = json!({"bunched": out.done});
+    let left: Vec<&str> = out
+        .done
+        .iter()
+        .filter(|d| d.get("kept").is_some())
+        .filter_map(|d| d["cable"].as_str())
+        .collect();
+    let mut notes: Vec<String> = Vec::new();
+    if !left.is_empty() {
+        notes.push(format!(
+            "{} left as laid: no clear way beside the others",
+            left.join(", ")
+        ));
+    }
+    // (Laid side by side but nowhere touching: said so, since Dress has nothing to go round.)
+    let mut polys = Vec::new();
+    let mut radii = Vec::new();
+    let mut laid = Vec::new();
+    for c in doc.cables.iter().filter(|c| tags.contains(&c.tag)) {
+        polys.push(crate::dress::route_points(h, c)?);
+        radii.push(c.outside / 2.0);
+        laid.push(c.tag.clone());
+    }
+    let runs = crate::dress::shared_runs(&polys, &radii, false);
+    let apart: Vec<&str> = (0..laid.len())
+        .filter(|i| !runs.iter().any(|r| r.members.contains(i)))
+        .map(|i| laid[i].as_str())
+        .filter(|t| !left.contains(t))
+        .collect();
+    if !apart.is_empty() {
+        notes.push(format!(
+            "{} nowhere touching the others: short leads lie side by side as far apart as their terminals, and wires in a duct lie loose (nothing there to dress)",
+            apart.join(", ")
+        ));
+    }
+    if !notes.is_empty() {
+        reply["notes"] = json!(notes);
+    }
     if !undressed.is_empty() {
         reply["undressed"] = json!(undressed);
     }
@@ -4434,6 +4506,19 @@ fn bunch_tags(
             tags.insert(0, t);
         }
     }
+    // The rest in order from it: the one whose ends are nearest its first, so each lies beside
+    // the one before it.
+    let from = ends_of(&tags[0]);
+    if from.len() == 2 {
+        let far = |t: &String| {
+            let e = ends_of(t);
+            if e.len() < 2 {
+                return f64::INFINITY;
+            }
+            (dist(e[0], from[0]) + dist(e[1], from[1])).min(dist(e[0], from[1]) + dist(e[1], from[0]))
+        };
+        tags[1..].sort_by(|a, b| far(a).total_cmp(&far(b)));
+    }
     // The bunch's width: each wire's size and the gap between; the trunk routed with that much
     // room either side of it (the others may all lie on one side).
     let sizes: Vec<f64> = tags
@@ -4492,8 +4577,51 @@ fn bunch_tags(
         // The trunk wire stays as Insert (or the user) laid it: its route is the run the others
         // come to lie beside (laid again for the whole bunch's width it went the long way round,
         // by the walls).
-        let out = if k == 0 {
+        // Beside those of it laid already, touching, along the floor or in the ducts.
+        // (The first afresh, the way for all of them: laid among the others it may have been moved
+        // about. Not one routed by hand: that's the way that was wanted.)
+        let by_hand = k == 0 && {
+            let pts = crate::dress::route_points(h, &rec)?;
+            let near = rec.corner_r.iter().copied().fold(trunk_bend_of(&rec), f64::max);
+            rec.corners.len() < 2
+                || !pts.iter().all(|p| {
+                    rec.corners.windows(2).any(|w| {
+                        crate::geom::dist_to_segment(*p, w[0], w[1]) < 0.45 * near + 1.0
+                    })
+                })
+        };
+        let beside = if by_hand {
             Err(Error::unsupported(KEPT.to_string()))
+        } else {
+            let along = crate::grid::prefs();
+            crate::grid::set_prefs(crate::grid::Prefs {
+                ignore: tags[k + 1..].to_vec(),
+                attract: tags[..k].to_vec(),
+                attract_cost: 0.02,
+                ..Default::default()
+            });
+            KEEP_IF_FALLBACK.with(|f| f.set(true));
+            crate::grid::ONLY_NET.with(|n| n.set(true));
+            // (The first with room beside it for the rest.)
+            let others: f64 = sizes.iter().skip(1).map(|d| d + 0.1).sum();
+            crate::floor::ROOM.with(|r| r.set(if k == 0 { others } else { 0.0 }));
+            // (A tie round all of them side by side goes under them.)
+            let across: f64 = sizes.iter().sum();
+            crate::floor::LIFT.with(|l| l.set(crate::dress::TIE_THICK * crate::dress::tie_scale(across)));
+            let out = edit(
+                h,
+                &json!({"cable": [{"type": "body", "name": body}], "replan": true}),
+            );
+            crate::grid::ONLY_NET.with(|n| n.set(false));
+            crate::floor::ROOM.with(|r| r.set(0.0));
+            crate::floor::LIFT.with(|l| l.set(0.0));
+            KEEP_IF_FALLBACK.with(|f| f.set(false));
+            crate::grid::set_prefs(along);
+            out
+        };
+        let old_way = matches!(&beside, Err(Error::Unsupported(r)) if r.contains(KEPT));
+        let out = if k == 0 || !old_way {
+            beside
         } else {
             KEEP_IF_FALLBACK.with(|f| f.set(true));
             let out = edit(
@@ -4756,6 +4884,8 @@ fn bunch_tags(
                     n[(lean < 0.0) as usize] += 1.0;
                 }
                 let mut probe = cable::part_probe(h, "", &trunk)?.without_cables(&tags);
+                let near: Vec<V3> = d.approach.iter().flatten().copied().collect();
+                let whole = cable::part_probe(h, "", &near)?;
                 let mut clear = |h: &mut dyn Host, off: f64, rad: f64| -> Result<bool> {
                     let Some(lane) = square_lane(&trunk, off) else {
                         return Ok(true);
@@ -4767,7 +4897,54 @@ fn bunch_tags(
                     let pts = route::probe_points(&plan, 0.9 * rad, rad.max(0.5), 0.0);
                     Ok(probe.hits(h, &pts)?.is_empty())
                 };
-                let mut shift = 0.0;
+                // The whole of the trunk wire moved over by `off`: its new lane, its ways out and
+                // its corners. Its ways out go with it, or, where one would then run into a part
+                // (the edge of the board it comes down by), that one stays where it was.
+                let over = |h: &mut dyn Host, off: f64| -> Result<Option<(Vec<V3>, [Vec<V3>; 2], Vec<V3>)>> {
+                    let Some(all) = square_lane(&trunk, off) else {
+                        return Ok(None);
+                    };
+                    let m = trunk.len() - 1;
+                    for [stay_a, stay_b] in [[false, false], [false, true], [true, false], [true, true]] {
+                        let mut lane = all.clone();
+                        if (stay_a || stay_b) && m < 2 || (stay_a && stay_b && m < 3) {
+                            continue;
+                        }
+                        // (Its last stretch as it was, met by the one before it moved over.)
+                        let mut stay = |end: usize, next: usize| {
+                            if let Some(d) = unit(sub(trunk[next], trunk[end])) {
+                                lane[next] = add(trunk[end], scale(d, dot(sub(lane[next], trunk[end]), d)));
+                            }
+                            lane[end] = trunk[end];
+                        };
+                        if stay_a {
+                            stay(0, 1);
+                        }
+                        if stay_b {
+                            stay(m, m - 1);
+                        }
+                        let (Some(a_way), Some(b_way)) = (
+                            carry(&d.approach[0], sub(lane[0], trunk[0])),
+                            carry(&d.approach[1], sub(lane[m], trunk[m])),
+                        ) else {
+                            continue;
+                        };
+                        let mut corners: Vec<V3> = a_way.clone();
+                        corners.extend(lane[1..m].iter().copied());
+                        corners.extend(b_way.iter().rev().copied());
+                        corners.dedup_by(|x, y| dist(*x, *y) < 1e-6);
+                        let plan = route::fillet_radii(&corners, &vec![bend; corners.len()]);
+                        if plan.pieces.is_empty() {
+                            continue;
+                        }
+                        let pts = route::probe_points(&plan, r, r.max(0.5), 3.0 * r + 1.0);
+                        if whole.part_hits(h, &pts)?.is_empty() {
+                            return Ok(Some((lane, [a_way, b_way], corners)));
+                        }
+                    }
+                    Ok(None)
+                };
+                let mut shift = None;
                 for (i, sgn) in [(0usize, 1.0f64), (1, -1.0)] {
                     // (The outermost with room for a bend beside it too: it comes down off its
                     // own block into that lane.)
@@ -4781,41 +4958,15 @@ fn bunch_tags(
                         if clear(h, d, r)?
                             && clear(h, d + sgn * pitch * n[i], outer)?
                             && (other == 0.0 || clear(h, d - sgn * pitch * other, r_f)?)
+                            && let Some(m) = over(h, d)?
                         {
-                            shift = d;
+                            shift = Some((d, m));
                             break;
                         }
                     }
                     break;
                 }
-                if shift != 0.0
-                    && let Some(moved) = square_lane(&trunk, shift)
-                {
-                    // Each way out: its last corners moved with the run, back to its first
-                    // straight that lies the way the run moved (which takes up the move).
-                    let carry = |way: &[V3], v: V3| -> Vec<V3> {
-                        let mut w = way.to_vec();
-                        let Some(vu) = unit(v) else { return w };
-                        let n = w.len();
-                        for j in (0..n).rev() {
-                            w[j] = add(w[j], v);
-                            if j == 0
-                                || unit(sub(way[j], way[j - 1]))
-                                    .is_some_and(|e| dot(e, vu).abs() > 0.999)
-                            {
-                                break;
-                            }
-                        }
-                        w
-                    };
-                    let v0 = sub(moved[0], trunk[0]);
-                    let v1 = sub(moved[moved.len() - 1], trunk[trunk.len() - 1]);
-                    let a_way = carry(&d.approach[0], v0);
-                    let b_way = carry(&d.approach[1], v1);
-                    let mut corners: Vec<V3> = a_way.clone();
-                    corners.extend(moved[1..moved.len() - 1].iter().copied());
-                    corners.extend(b_way.iter().rev().copied());
-                    corners.dedup_by(|x, y| dist(*x, *y) < 1e-6);
+                if let Some((shift, (moved, [a_way, b_way], corners))) = shift {
                     let radii = if full_r.len() == corners.len() {
                         full_r.clone()
                     } else {
@@ -4870,6 +5021,7 @@ fn bunch_tags(
         }
     }
     crate::grid::set_prefs(Default::default());
+    put_back(h, &doc, &mut done)?;
     Ok(Bunched {
         done,
         trunk,
@@ -4990,6 +5142,91 @@ fn square_lane(run: &[V3], offset: f64) -> Option<Vec<V3>> {
     }
     out.push(add(run[n - 1], offs[n - 2]));
     Some(out)
+}
+
+/// A way out of a terminal (from the terminal to the run) for a run moved over by `v`: its last
+/// corners moved with it, back to the first straight that lies the way it moved (which takes up
+/// the move), else to the top of its lead, the stretch after it slanting over. Its end stays in
+/// its terminal and its lead straight out of it. None: too short to take the move up.
+fn carry(way: &[V3], v: V3) -> Option<Vec<V3>> {
+    let mut w = way.to_vec();
+    let Some(vu) = unit(v) else { return Some(w) };
+    for j in (1..w.len()).rev() {
+        let along = unit(sub(way[j], way[j - 1])).is_some_and(|e| dot(e, vu).abs() > 0.999);
+        if j == 1 && !along {
+            return (w.len() > 2).then_some(w);
+        }
+        w[j] = add(w[j], v);
+        if along {
+            return Some(w);
+        }
+    }
+    None
+}
+
+/// No wire of a bunch ends up through another of it: one Bunch laid that runs into one it left
+/// where it was, or into one laid before it, is put back as it was (`before`: the design as it
+/// was when nothing ran into anything), until none does.
+fn put_back(h: &mut dyn Host, before: &Document, done: &mut [Value]) -> Result<()> {
+    let tag_of = |d: &Value| d["cable"].as_str().unwrap_or_default().to_string();
+    let run_of = |h: &mut dyn Host, doc: &Document, tag: &str| -> Result<Option<(Vec<V3>, f64)>> {
+        let Some(rec) = doc.cables.iter().find(|c| c.tag == tag) else {
+            return Ok(None);
+        };
+        let pts = crate::dress::route_points(h, rec)?;
+        Ok(Some((crate::dress::resample(&pts, 0.5), rec.outside / 2.0)))
+    };
+    // (Those left where they were looked at first, then the rest in the order they were laid.)
+    let mut check: Vec<String> = done
+        .iter()
+        .rev()
+        .filter(|d| d.get("kept").is_none())
+        .chain(done.iter().filter(|d| d.get("kept").is_some()))
+        .map(tag_of)
+        .collect();
+    while let Some(still) = check.pop() {
+        let doc = Document::load(h)?;
+        let Some((mine, r)) = run_of(h, &doc, &still)? else {
+            continue;
+        };
+        for d in done.iter_mut() {
+            let tag = tag_of(d);
+            if tag == still || d.get("kept").is_some() || d.get("trunk").is_some() {
+                continue;
+            }
+            let Some((theirs, r2)) = run_of(h, &doc, &tag)? else {
+                continue;
+            };
+            let meets = theirs.iter().any(|p| {
+                mine.windows(2)
+                    .any(|w| crate::geom::dist_to_segment(*p, w[0], w[1]) < r + r2 + 0.02)
+            });
+            let was = before.cables.iter().find(|c| c.tag == tag);
+            let (true, Some(was)) = (meets, was) else {
+                continue;
+            };
+            let Some(body) = crate::object::any_live_body(h, was)? else {
+                continue;
+            };
+            if was.corners.len() < 2 {
+                continue;
+            }
+            h.log(&format!("bunch: {tag} runs into {still}: put back as it was"));
+            crate::grid::set_prefs(crate::grid::Prefs {
+                exact: Some((was.corners.clone(), was.corner_r.clone())),
+                ..Default::default()
+            });
+            let back = edit(
+                h,
+                &json!({"cable": [{"type": "body", "name": body}], "replan": true}),
+            );
+            crate::grid::set_prefs(Default::default());
+            back?;
+            *d = json!({"cable": tag, "kept": true});
+            check.push(tag);
+        }
+    }
+    Ok(())
 }
 
 fn trunk_bend_of(rec: &crate::store::CableRecord) -> f64 {
@@ -5118,5 +5355,25 @@ mod conductor_pick_tests {
         let p = json!({"ends": ["a", "b"]});
         assert_eq!(conductor_picks(&p, 3).unwrap(), p);
         assert!(conductor_picks(&json!({"ends": ["a", "b", "c"]}), 3).is_err());
+    }
+}
+
+#[cfg(test)]
+mod carry_tests {
+    use super::carry;
+
+    #[test]
+    fn a_run_moved_over_leaves_its_ends_in_their_terminals() {
+        // Up out of its terminal, across and down: nothing in it lies the way the run moved.
+        let way = [[61.5, 38.0, 18.3], [61.5, 38.0, 21.3], [58.5, 38.0, 21.3], [58.5, 38.0, 4.2]];
+        let w = carry(&way, [0.0, -1.2, 0.0]).unwrap();
+        assert_eq!(w[..2], way[..2]);
+        assert_eq!(w[2..], [[58.5, 36.8, 21.3], [58.5, 36.8, 4.2]]);
+        // Across the way it moved: that stretch takes it up.
+        let w = carry(&way, [-1.2, 0.0, 0.0]).unwrap();
+        assert_eq!(w[..2], way[..2]);
+        assert_eq!(w[2], [57.3, 38.0, 21.3]);
+        // Only a lead: no room to.
+        assert!(carry(&way[..2], [0.0, -1.2, 0.0]).is_none());
     }
 }

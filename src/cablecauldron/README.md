@@ -158,8 +158,8 @@ by side, and stops where a wire leaves:
 | **Jacket** | One outer jacket over the run they all share: they become one cable there (each wire keeps its own insulation). |
 | **Threading** | Lacing: one cord along the top of the run, pulled tight to the wires, with a lock stitch (round once and over itself) every half **Spacing**. |
 | **Tape** | A band of 1/2 in electrical tape about every **Spacing** (50 mm). |
-| **Ties** | A cable tie about every **Spacing** (50 mm): a flat strap pulled tight round the wires where they lie together, its head on top with the strap's cut tail. |
-| **Sleeve** | Spiral wrap: a flat 5 mm band wound tight round the wires, one piece along the run. |
+| **Ties** | A cable tie where the wires come together and where they part, and between those about every **Spacing** (50 mm), sized to the bundle: a flat strap pulled tight round the wires where they lie together, its head on top with the strap's cut tail. |
+| **Sleeve** | Spiral wrap: a flat band (up to 5 mm wide, narrower on thin wires) wound tight round the wires, one piece along the run. |
 
 Threading and spiral wrap leave a bend bare where it's tighter than the bundle is wide (they'd
 fold through themselves there); the reply says how many.
@@ -340,7 +340,7 @@ cablecauldron/        the package (what the .zip holds)
                       SolidCraft 0.49 doesn't accept
   icons/              generated: tools/gen_icons.py (SolidCraft's icon rules, checked)
   tests/              cases for `solidcraft-cli plugin test` (tester-*.json: TESTER routing,
-                      on tests/fixtures/TESTER.sc)
+                      on tests/fixtures/TESTERa.sc)
 cablecauldron-src/           the Rust crate
   wit/plugin.wit      craft:plugin@0.2.0, from SolidCraft v0.49.1
   data/awg.json       the size table (read by the crate and the manifest generator)
@@ -356,14 +356,14 @@ against a fake host that simulates the commands for straight paths.
 (Development only: TESTER, these tools, the plugin test cases and the stand-in host `fake.rs`
 are kept out of the repository. Without `fake.rs`, `build.sh` builds without running the tests.)
 
-`TESTER.sc` (in the repository's root) is a generic industrial control panel made for testing:
+`TESTERa.sc` (in the repository's root) is a generic industrial control panel made for testing:
 slotted wire ducts, two DIN rails with a breaker, surge protector, 24 V supply, relays,
 contactor, fuses and a PLC, a push-in terminal strip, screw-clamp motor terminals, a barrier
 strip, a PE bar, a duplex receptacle, an interface board with soldered pads and a screw block,
 cable glands, and a segregated mains corner with its own gland and copper bus bar. Its wiring
-points are painted by kind (72 of them). `TESTER_wired.sc` is it wired with
+points are painted by kind (72 of them). `TESTERa_wired.sc` is it wired with
 `tools/tester/wires.json` (33 wires, a Bunch and a Dress). Each wiring run is kept as
-`TESTER_wired-NN.sc` (00, 01, ...) for review.
+`TESTERa_wired-NN.sc` (00, 01, ...) for review.
 
 Everything that drives SolidCraft runs on a headless SolidCraft MCP server
 (`solidcraft-cli mcp --headless --http`), never in an open window, through `tools/sc/mcp.sh`

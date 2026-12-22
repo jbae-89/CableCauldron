@@ -21,8 +21,8 @@ See the [user guide](src/cablecauldron/README.md) for the commands and
 > Keep the package, the README's release notes and this roadmap in sync for each release.
 > The version is bumped only when the owner says so.
 
-A routing change is complete only after a TESTER run (`tools/sc/wire.sh`, saved as
-`TESTER_wired-NNi.sc` inserted and `TESTER_wired-NNb.sc` bunched) has been reviewed in
+A routing change is complete only after a run of each tester, TESTERa, b and c
+(`tools/sc/wire.sh`, saved as `TESTERx_wired-NNi.sc` inserted and `-NNb.sc` bunched), has been reviewed in
 SolidCraft and its overlap check (`tools/sc/check-wiring.sh`) is clean.
 
 ### Step-by-step checklist
@@ -60,12 +60,26 @@ SolidCraft and its overlap check (`tools/sc/check-wiring.sh`) is clean.
 - [x] A route that crosses its own path near a terminal is refused before it's built.
 - [ ] A route round the end of a plate thinner than the grid's cubes can graze it slightly.
 - [ ] Dragging a route too far in one go can make the sweep fail ("control net doubles back").
-- [ ] A crowded insert that lays the wires in its way again takes 50 to 90 s. Bring it under
-  20 s.
+- [ ] A crowded insert that lays the wires in its way again is slow. Most take
+  1 to 20 s now; the slowest on TESTERa2 take 46 and 55 s. Bring them under 20 s.
+- [x] Open chassis, no ducts: routes are built along the floor, square round the parts, never
+  under a board, a crossing one low hump (`floor.rs`; `BENCH.sc` and a real power supply
+  chassis are its tests).
+- [x] A route never goes where the parts weren't measured (one went through a battery pack
+  outside the measured area).
+- [x] Terminals off square (45° arms), short leads between boards, and short wires that cross:
+  straight across, with one low hop (TESTERb, a pedal, and TESTERc, a quadcopter).
+- [ ] A thick jacket can graze the edge of a duct's slot (the panel's W12, 0.3 mm³).
+- [ ] Bunching two wires with a clear run each can take them a longer way round (the pedal's
+  output pair: 105 to 124 mm).
+- [x] Dressing a dressed bunch again replaces the old dress.
+- [x] Spiral wrap and ties sized to the bundle, down to very thin wires (26 AWG).
+- [ ] A part right across the floor, wall to wall, is still crossed on the grid's route (the
+  heat shield in the power supply chassis).
 
 #### Phase 3: Wiring like a panel builder (in progress)
 
-The owner's review of `TESTER_wired-04` (pink lines over his screenshots) is the reference for this
+The owner's review of `TESTERa_wired-04` (pink lines over his screenshots) is the reference for this
 phase: wires leave the ducts in an order that doesn't cross, go round other wires (X, Y and Z)
 rather than over them, and jackets are stripped inside the duct.
 
@@ -95,19 +109,16 @@ rather than over them, and jackets are stripped inside the duct.
   lines, risers joined to their ducts whichever comes first, ducts beyond the ends seen, steps
   and jogs too short to bend moved to where there's room, and the turn into a riser tested.
   Not the long way round.
-- [ ] Pathway routes win only 12 of 33 in TESTER, partly because TESTER has no riser on its
-  left side. Add one, and look again at the wires that still take the grid.
+- [x] Pathway routes win: 32 of 33 wires on `TESTERa2.sc` are built without the grid search.
+  `TESTERa2.sc` is TESTER with a riser on its left side.
 - [ ] The grader counts wires at different levels in a duct as crossing. Tell them apart.
-- [ ] A thick cable coming into a duct where another cable's cores already lie can't turn down
-  onto the floor beside them, and goes over the duct (W14 beside W13's cores, 18.7 mm up). It
-  should lie on top of them, as wires do in a duct.
-- [ ] No overshoot and double-back by a terminal (W20 into X3 ran past the terminal, then came
-  back to it).
-- [ ] Pathway routes win more often. A pathway route is refused when its way into or out of the
-  duct touches another wire, so the grid's own route is used instead (3 of 33 in `-04`). Let
-  it take the next slot over.
-- [ ] Bunch lays wires in the order of their terminals at both ends, and its branches don't
-  cross.
+- [x] A thick cable comes into a duct where other cores lie without going over the duct (W14 was
+  18.7 mm up, now 0).
+- [x] No overshoot and double-back by a terminal: each wire goes straight out, one soft S, and
+  square through the nearest opening it fits.
+- [x] Openings measured on the duct itself, so any make of duct works, slotted or plain.
+- [x] A wire in the way moves over when that saves crossings and doesn't send it a long way round.
+- [x] Bunch lays wires in the order of their terminals, touching, nested round the corners.
 - [ ] Harnesses in the network: a dressed harness becomes a pathway of its own that later wires
   join (now they're only drawn to it on the grid).
 
@@ -122,7 +133,9 @@ rather than over them, and jackets are stripped inside the duct.
 - [ ] Every wire joins the bunch (one that can't be laid beside the others is left on its own
   route now).
 - [ ] Spiral wrap and lacing round bends tighter than the bundle is wide (left bare now).
-- [ ] A TESTER harness that runs in the open, so Dress is tested on the panel too.
+- [x] A harness that runs in the open, so Dress is tested too (`BENCH.sc`).
+- [x] A bunch lies a tie's thickness off the floor, and ties keep off parts and other wires.
+- [ ] A tie round a wire Bunch couldn't lay afresh (flat on the floor) still cuts into the floor.
 
 #### Phase 5: Editing
 

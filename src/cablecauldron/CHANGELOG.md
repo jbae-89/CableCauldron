@@ -1,12 +1,71 @@
 # Changelog
 
+## Unreleased
+
+Routes are built now, not searched for (a second look at the photos of good panels, and at
+wired panels straight from above). For any electronics project, with wire ducts or without:
+
+- **In the ducts.** Each wire goes straight out of its terminal, one soft S, and square through
+  the nearest opening it fits, so a row of wires combs into its duct. Openings are measured on
+  the duct (slots of any spacing, gaps, a plain wall's top). Its lanes are chosen with its ways
+  in and out, against the other wires as they lie, and wires nest round every corner.
+- **Along the floor, where there are no ducts.** A new planner: down to the chassis floor, square
+  round the parts, beside the wires already there. Never under a board or a part, and never past
+  the plate's edge. A crossing that can't be helped is one low hump.
+- **A wire in the way moves over** when that saves crossings.
+- **Bunch** lays its first wire afresh with room for the rest, and the others lie touching it,
+  nested round the corners, and fan out in the order of their terminals.
+- **A tie fits under its bunch:** a bunch on the floor lies a tie's thickness off it, and
+  **Dress** moves a tie along, off parts and other wires, and ties in a wire lying on top.
+- **Part of the way in a duct**, then along the floor, for a terminal with no duct near it, when
+  that's shorter.
+- **Ducts of any make.** A riser whose duct isn't cut away for it is entered by its slots or over
+  the top; ducts are joined from either side, and straight across.
+- **Fixed:** a thick cable no longer climbs over the duct (W14, 18.7 mm up since `-04`); wires
+  no longer pass across the front of a terminal row to reach a riser; breakout cores take the
+  same planned lanes as other wires.
+- **Fixed:** a route no longer goes where the parts weren't measured (in a chassis it could go
+  through a part past the area looked at); small corners are no longer missed by the check.
+- **Terminals at an angle.** Between terminals turned off square (a drone's 45° arms) a short
+  wire goes straight across, slanted, beside its neighbor. So does a short lead between two
+  boards' tops, when the way down and back up is a quarter longer.
+- **Short wires that must cross hop over each other** in one low arch (crossed motor phases),
+  where they used to end as straight placeholders.
+- **Bunch never leaves one of its wires through another:** a wire that ends up in another's way
+  is put back as it was, and the reply names the wires left as laid.
+- **Fixed:** Bunch moving its first wire over could move the wire's end off its terminal.
+- **Fixed:** "couldn't find where to cut": a wire SolidCraft sends no mesh of is now cut by its
+  box.
+- **Wires come down past the board below.** From the upper board of a stack, a wire on the floor
+  now goes out past the lower board's edge before it drops, so wires from one row come down
+  together.
+- **Short leads from a board go straight across,** in an arch over a wire between if they must,
+  where they went down to the floor and back up.
+- **Fixed:** whether a wire found its lane beside the bunch's first wire was down to luck: a run
+  a few hundredths of a millimeter off straight wasn't seen as one to lie beside.
+- **The shorter way is taken** when one of a wire's ducts can only be reached along the floor and
+  another duct would do.
+- **Fixed:** Bunch moving its first wire over could put it through the edge of a board.
+- **Bunch says when wires don't come together:** short leads lie side by side, as far apart as
+  their terminals, and wires in a duct lie loose.
+- **Dress: ties to size.** A small tie on thin wires, a bigger one on a thick bundle; one where the
+  wires come together and one where they part, the rest between.
+- **Dress: spiral wrap to size.** A narrow band on thin wires, lying flat where it flared.
+- **Dress again and the new dress takes the old one's place,** where it was added over it.
+- **Quicker:** the grid search runs only where nothing can be built. Reading the other wires'
+  routes took one `document.inspect` a wire (83 in one insert); now it's one in all.
+- **Results:** no wire overlaps another in the final runs of three test projects, and one jacket
+  grazes a part (the panel's W12, 0.3 mm³ into the edge of a duct's slot): TESTERa (a control panel, 33 wires, and again with a left riser), TESTERb (a guitar
+  pedal, 16 wires) and TESTERc (a quadcopter, 25 wires). Most inserts take 1 to 20 s; the
+  slowest, moving a wire over on the full panel, about a minute.
+
 ## 0.34.0
 
 - **Name and icon protected.** The CableCauldron name and icon are now under the CableCauldron
   Brand License (`LICENSE-BRAND`), like SolidCraft's. The code stays MIT OR Apache-2.0. `NOTICE`
   lists the third-party material and trademarks.
 
-Found by wiring a whole control panel (`TESTER.sc`: 59 wires, every kind of termination) and
+Found by wiring a whole control panel (`TESTERa.sc`: 59 wires, every kind of termination) and
 fixed.
 
 - **Wires are laid in wire ducts.** A slotted duct or cable tray (a long open channel, found by
@@ -33,8 +92,8 @@ fixed.
   the new wire is planned again round all of them, instead of being laid through it.
 - Insert Wire's reply says how the route was laid: `routing: {planner, length_mm, rise_mm,
   in_ducts_mm, in_ducts}` (for tests and agents).
-- **Tests:** TESTER, a generic control panel (`TESTER.sc`, built by `tools/tester/tester.ts`),
-  and `TESTER_wired.sc`, it wired. The tools that build, wire and check it run on a headless
+- **Tests:** TESTER, a generic control panel (`TESTERa.sc`, built by `tools/tester/tester.ts`),
+  and `TESTERa_wired.sc`, it wired. The tools that build, wire and check it run on a headless
   SolidCraft MCP server (`tools/sc/`), and its routing cases are `plugin test` cases
   (`cablecauldron/tests/tester-*.json`).
   - TESTER wired (45 wires, 91 terminals): 43 routes on the grid, 9 minutes for all of them
@@ -109,7 +168,7 @@ Routing along pathways (the owner: "routes still going haywire", wires shooting 
   a Dress between (`tools/sc/wire.sh` takes those steps too); `tools/sc/together.ts` measures how
   much of a wire runs with others.
 
-Neat wiring (the owner's review of `TESTER_wired-04`, pink lines where the wires should have gone):
+Neat wiring (the owner's review of `TESTERa_wired-04`, pink lines where the wires should have gone):
 
 - **The jacket is stripped inside the duct.** A field cable split in a duct ended its jacket
   24 mm back from the split (the default jacket strip), outside the duct's wall. Its jacket now
@@ -120,7 +179,7 @@ Neat wiring (the owner's review of `TESTER_wired-04`, pink lines where the wires
   one's lane passes and none crosses another. Each goes across at the jacket's height to above
   its lane, then straight down onto the floor. Cores laid already are in the next one's way.
 - **Other wires keep off breakout cores.** A cable's cores' runs are kept with it, and later
-  wires keep clear of them as of any cable's route (in `TESTER_wired-05` nine pairs of wires
+  wires keep clear of them as of any cable's route (in `TESTERa_wired-05` nine pairs of wires
   were laid through W12's and W13's cores).
 - **Round other wires, not over them.** Out on the panel, a route pays more to pass over or
   under another wire, so it goes round it where it can; much more to pass over where another
@@ -131,9 +190,9 @@ Neat wiring (the owner's review of `TESTER_wired-04`, pink lines where the wires
   SolidCraft's split fail on W35).
 - **Tests:** `tools/sc/mcp.sh` keeps the headless server running when it's the AppImage's
   `solidcraft-cli` (which stops with the script that started it).
-  - `TESTER_wired-06`: no wires overlapping, none into parts (`-04`: 4 pairs).
-  - `TESTER_wired-07`: one pair (W12 and W32), W35 failed (the beside route, fixed).
-  - `TESTER_wired-08`: 33 wires, none overlapping, none into parts, 406 s for all of them; rise
+  - `TESTERa_wired-06`: no wires overlapping, none into parts (`-04`: 4 pairs).
+  - `TESTERa_wired-07`: one pair (W12 and W32), W35 failed (the beside route, fixed).
+  - `TESTERa_wired-08`: 33 wires, none overlapping, none into parts, 406 s for all of them; rise
     0 on all but W14 (18.7 mm), W11 (8.5) and W20 (4.2). `plugin test --require-cases` 20 of 20.
   - Left: W14 (a 2-pair cable, 8 mm bend) comes into the narrow bottom duct beside W13's cores
     and can't turn down onto the floor in what's left, so it goes over the duct; W20 runs past

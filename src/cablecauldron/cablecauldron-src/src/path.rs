@@ -266,11 +266,37 @@ pub fn inspect_sketches(h: &mut dyn Host, ids: impl IntoIterator<Item = u64>) ->
     if ids.is_empty() {
         return Ok(out);
     }
+    // (Each once a run while a route is planned: every wire's route is read again and again.)
+    let known: Sketches = KEPT.with(|k| k.borrow().iter().filter(|(id, _)| ids.contains(id)).map(|(id, s)| (*id, s.clone())).collect());
+    let ask: Vec<u64> = ids.into_iter().filter(|id| !known.contains_key(id)).collect();
+    out.extend(known);
+    if ask.is_empty() {
+        return Ok(out);
+    }
     let there = feature_ids(h)?;
-    for id in ids.into_iter().filter(|id| there.contains(id)) {
-        out.insert(id, h.run("sketch.inspect", &json!({"sketch": id}))?);
+    for id in ask.into_iter().filter(|id| there.contains(id)) {
+        let s = h.run("sketch.inspect", &json!({"sketch": id}))?;
+        if KEEPING.with(|k| k.get()) {
+            KEPT.with(|k| k.borrow_mut().insert(id, s.clone()));
+        }
+        out.insert(id, s);
     }
     Ok(out)
+}
+
+thread_local! {
+    /// Sketches read while routes are planned, kept for the next to read them.
+    static KEPT: std::cell::RefCell<Sketches> = std::cell::RefCell::new(Default::default());
+    static KEEPING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Keep the sketches read from here on, or (false) forget them all (something is about to be
+/// drawn or changed).
+pub fn keep_sketches(on: bool) {
+    KEEPING.with(|k| k.set(on));
+    if !on {
+        KEPT.with(|k| k.borrow_mut().clear());
+    }
 }
 
 /// Every feature in the design now, by id.

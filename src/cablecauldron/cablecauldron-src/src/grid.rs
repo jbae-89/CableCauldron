@@ -19,6 +19,10 @@ use std::collections::BinaryHeap;
 pub trait Space {
     /// Which of `points` are inside a part (one answer per point).
     fn inside(&mut self, points: &[V3]) -> Result<Vec<bool>>;
+    /// [`Space::inside`], every part by its true shape (not a detailed one by its box).
+    fn inside_exact(&mut self, points: &[V3]) -> Result<Vec<bool>> {
+        self.inside(points)
+    }
     /// Other cables: points along each one's route, and its radius.
     fn lanes(&self) -> Vec<(Vec<V3>, f64)>;
     /// The parts' boxes (to look closely where a part is thin).
@@ -32,6 +36,10 @@ pub trait Space {
     /// Wire ducts and cable trays (their boxes): wires are laid in them where they can be.
     fn channels(&self) -> Vec<(V3, V3)> {
         Vec::new()
+    }
+    /// Where the parts were looked for: no route is to go past it (none: they were everywhere).
+    fn known(&self) -> Option<(V3, V3)> {
+        None
     }
     /// [`Space::lanes`], each with its cable's tag.
     fn named_lanes(&self) -> Vec<(String, Vec<V3>, f64)> {
@@ -2380,45 +2388,40 @@ pub fn route_tight(
     space: &mut dyn Space,
     why: &mut String,
 ) -> Result<Option<Vec<Vec<V3>>>> {
-    // Along the pathways first (the ducts: the way a panel is wired), the grid only into and out
-    // of them; then the grid's own ways, should that one not pass its checks. (Not for Bunch,
-    // which lays its wires along a trunk of its own.)
+    // Along the pathways first (the ducts: the way a panel is wired), on their own; the grid's
+    // ways when asked again (none of those passed its checks), or when there are none. (Not for
+    // Bunch, which lays its wires along a trunk of its own.)
     let p = prefs();
-    let net = if p.trunk.is_none()
+    if NET_TRY.with(|n| n.replace(false))
+        && p.trunk.is_none()
         && p.bundle.is_none()
-        && p.attract.is_empty()
         && p.exact.is_none()
         && p.dress.is_none()
     {
         let mut pw = String::new();
-        let n = crate::pathways::route(a, b, &costs, space, &mut pw)?;
-        NET_WHY.with(|w| {
-            *w.borrow_mut() = format!("{} {pw}", if n.is_some() { "offered" } else { "none" })
-        });
-        n
-    } else {
-        None
-    };
-    NET_ROUTE.with(|r| *r.borrow_mut() = net.clone());
-    let grid = route_tight_grid(a, b, costs, space, why)?;
-    Ok(match (net, grid) {
-        (Some(n), Some(mut g)) => {
-            g.insert(0, n);
-            Some(g)
+        let net = crate::pathways::routes(a, b, &costs, space, &mut pw)?;
+        NET_WHY.with(|w| *w.borrow_mut() = format!("{} route(s): {pw}", net.len()));
+        if !net.is_empty() {
+            NET_ROUTE.with(|r| r.set(true));
+            return Ok(Some(net));
         }
-        (Some(n), None) => Some(vec![n]),
-        (None, g) => g,
-    })
+    }
+    NET_ROUTE.with(|r| r.set(false));
+    if ONLY_NET.with(|n| n.get()) {
+        return Ok(None);
+    }
+    route_tight_grid(a, b, costs, space, why)
 }
 
 thread_local! {
     /// What the pathways said about the last route (for the log).
     pub static NET_WHY: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
-}
-
-thread_local! {
-    /// The pathway route offered last (to tell, when one is taken, that it was that one).
-    pub static NET_ROUTE: std::cell::RefCell<Option<Vec<V3>>> = const { std::cell::RefCell::new(None) };
+    /// Whether the next route is to try the pathways (once for each cable planned).
+    pub static NET_TRY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Only the pathways' routes, not the grid's (Bunch, before its older way).
+    pub static ONLY_NET: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Whether the routes offered last are the pathways'.
+    pub static NET_ROUTE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 pub fn route_tight_grid(

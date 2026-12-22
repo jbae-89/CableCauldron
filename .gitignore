@@ -11,6 +11,8 @@
 
 # Development-only testing files: kept locally, never committed
 /TESTER*.sc
+/PDU*.sc
+/BENCH*.sc
 /TESTER*.sc.bak
 /src/cablecauldron/cablecauldron/tests/
 /src/cablecauldron/cablecauldron-src/src/fake.rs

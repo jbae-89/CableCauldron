@@ -16,6 +16,7 @@ pub mod catalog;
 pub mod colors;
 pub mod dress;
 pub mod entries;
+pub mod floor;
 pub mod geom;
 pub mod grid;
 pub mod host;

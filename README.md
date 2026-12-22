@@ -1,17 +1,88 @@
+<div align="center">
+
+<img src="src/cablecauldron/cablecauldron/icons/cablecauldron.svg" width="96" alt="CableCauldron icon">
+
 # CableCauldron
 
-<img src="src/cablecauldron/cablecauldron/icons/cablecauldron.svg" width="64" align="right" alt="">
+**Pick two terminals. Get a real, routed cable.**
 
-A [SolidCraft](https://github.com/tangency-labs/solidcraft) plugin for modeling cables and wiring.
-You insert jacketed cables as editable objects. They route themselves between terminals the way a
-panel is wired, and you can strip them, terminate them, bunch them and dress them.
+A free, open-source [SolidCraft](https://github.com/tangency-labs/solidcraft) plugin that wires
+your 3D electronics projects: control panels, enclosures, drones, pedals.
+
+[![Latest release](https://img.shields.io/github/v/release/jbae-89/CableCauldron?label=release)](https://github.com/jbae-89/CableCauldron/releases)
+[![License: MIT or Apache-2.0](https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-blue)](#license)
+![Written in Rust](https://img.shields.io/badge/written%20in-Rust-orange)
+
+[**Download**](https://github.com/jbae-89/CableCauldron/releases) ·
+[**Install**](#install) ·
+[**User guide**](src/cablecauldron/README.md) ·
+[**Roadmap**](ROADMAP.md)
+
+![A control panel wired by CableCauldron: wires comb into the ducts and out to breakers, relays and a barrier strip](docs/images/hero.png)
+
+</div>
+
+## Why use it?
+
+Wires are usually the part of a CAD model that gets left out, and then nothing fits.
+CableCauldron makes them quick enough to include:
+
+- **It finds the way.** Wires leave each terminal straight, follow your wire ducts or the
+  chassis floor, go round your parts and keep to their minimum bend radius.
+- **It's real geometry.** Copper, insulation and jacket are separate solids with materials, so
+  clearances, lengths and mass mean something.
+- **It finishes the ends.** Strip them, then add spade lugs, ferrules or solder joints.
+- **It tidies up.** Bunch wires into a harness, then tie, lace, tape, wrap or jacket it.
+- **It stays editable.** Change a gauge, a color or an end later, from a panel that lists every cable.
+
+## Three projects, one plugin
+
+Every wire below was routed by the plugin, with none drawn or moved by hand. The parts are plain
+stand-ins.
+
+| Control panel | Guitar pedal | Quadcopter |
+|:-:|:-:|:-:|
+| ![A control panel with wire ducts](docs/images/project-panel.png) | ![A guitar effects pedal, seen from its open back](docs/images/project-pedal.png) | ![A quadcopter with its speed controllers on 45 degree arms](docs/images/project-quadcopter.png) |
+| 33 wires through ducts, with ferrules, spade lugs and field cables | 16 wires in a small box, between parts at different heights | 25 wires on 45° arms, with the motor wires crossed |
+
+> [!NOTE]
+> The pictures are from the current source. Routing along a chassis floor and hopping over a
+> crossing wire are newer than the 0.34.0 download, and come in the next release.
+
+## Up close
+
+| | | |
+|:-:|:-:|:-:|
+| ![Spade lugs under a barrier strip's screws](docs/images/gallery/5-spade.png)<br>Spade lugs on a barrier strip | ![Ferrules pushed into push-in terminals](docs/images/gallery/6-ferrules.png)<br>Ferrules into push-in terminals | ![A field cable broken out inside a wire duct](docs/images/gallery/7-breakout.png)<br>A field cable broken out in the duct |
+| ![A quadcopter's flight controller wired to its receiver and camera](docs/images/gallery/8-stack.png)<br>Short leads between boards | ![Three motor wires crossing in low hops](docs/images/gallery/9-crossed.png)<br>Crossed wires hop, not collide | ![Two bunched wires held with a cable tie](docs/images/bunch-ties.png)<br>Bunched and tied |
+
+## Cable types
 
 ![Every cable type CableCauldron makes, with end A stripped](docs/images/samples.png)
 
-**Latest: 0.34.0** ([Releases](https://github.com/jbae-89/CableCauldron/releases)). Written in Rust and compiled to WebAssembly. Built
-against SolidCraft 0.53, and tested on SolidCraft 0.68 (its host tests and the TESTER panel below).
+| | | | |
+|:-:|:-:|:-:|:-:|
+| ![A round 5-conductor cable, stripped](docs/images/gallery/1-round.png)<br>Round | ![A flat 4-conductor cable, stripped](docs/images/gallery/2-flat.png)<br>Flat | ![Four twisted pairs in TIA-568 colors](docs/images/gallery/3-pairs.png)<br>Twisted pairs | ![Flat twisted pairs, stripped](docs/images/gallery/4-flat-pairs.png)<br>Flat pairs |
+
+## Install
+
+1. Download `cablecauldron-0.34.0.zip` from
+   [Releases](https://github.com/jbae-89/CableCauldron/releases).
+2. In SolidCraft, go to **Preferences › Plugins › Install plugin…** and pick the zip.
+3. Allow the permissions it asks for: your own settings, the design's id, and 4096 MiB of memory.
+
+**Your first wire:** select two terminals (faces or hole edges), click **Insert Wire**, and
+confirm. For a look at every cable type, run **Sample Cables**.
+
+Built against SolidCraft 0.53 and tested on 0.68. The [user guide](src/cablecauldron/README.md)
+covers every command.
 
 ## Release notes
+
+**Latest: 0.34.0.** The full history is in the [CHANGELOG](src/cablecauldron/CHANGELOG.md).
+
+<details>
+<summary><b>What's new in 0.34.0 and 0.33.0</b></summary>
 
 ### 0.34.0
 
@@ -51,19 +122,7 @@ against SolidCraft 0.53, and tested on SolidCraft 0.68 (its host tests and the T
   - A bend too tight to wrap is left bare, and the reply says so.
 - **No construction planes or sketches left showing** after a cable is built.
 
-The full history is in the [CHANGELOG](src/cablecauldron/CHANGELOG.md).
-
-## Gallery
-
-Nine examples, each made by the plugin and rendered headless with `solidcraft-cli snapshot`;
-nothing was modeled by hand. The terminal blocks, the barrier strip and the board are plain
-stand-ins for the real parts.
-
-| | | |
-|:-:|:-:|:-:|
-| ![A round 5-conductor cable, stripped](docs/images/gallery/1-round.png)<br>Round, 3 to 5 conductors, stripped in layers | ![A flat 4-conductor cable, stripped](docs/images/gallery/2-flat.png)<br>Flat, 4 conductors | ![Four twisted pairs in TIA-568 colors](docs/images/gallery/3-pairs.png)<br>Four twisted pairs, TIA-568 colors |
-| ![Flat twisted pairs, stripped](docs/images/gallery/4-flat-pairs.png)<br>Flat, twisted pairs | ![Spade lugs under a barrier strip's screws](docs/images/gallery/5-spade.png)<br>Spade lugs on a barrier strip | ![Ferrules pushed into push-in terminals](docs/images/gallery/6-ferrules.png)<br>Ferrules into push-in terminals, from the duct |
-| ![A field cable broken out inside a wire duct](docs/images/gallery/7-breakout.png)<br>A field cable broken out in the duct, a core to each terminal | ![A bunched harness held with cable ties](docs/images/gallery/8-bunch.png)<br>Bunched and tied | ![A control panel wired in its ducts](docs/images/gallery/9-panel.png)<br>A test panel wired in its ducts |
+</details>
 
 ## Features
 
@@ -75,8 +134,6 @@ stand-ins for the real parts.
   properties are meaningful.
 - Color schemes: TIA-568, US AC (NEC), IEC/EU and DC/low voltage, plus a custom jacket color.
 - Stripping per layer at each end, and a straight lead out of each terminal.
-
-![Stripped ends: flat and round, conductors and pairs](docs/images/ends.png)
 
 **Ends**
 - **Terminate** with a spade (fork) lug, a soldered through-hole joint, or a crimped bootlace
@@ -95,74 +152,50 @@ stand-ins for the real parts.
   rounded at the bend radius when you Apply.
 
 **Harnessing**
-
-- **Bunch**: lays wires side by side in one run, touching, with none crossing another. Each one
-  branches off square near its own terminal.
+- **Bunch**: lays wires side by side in one run, touching. Each one branches off near its own
+  terminal, and a wire with no clear way beside the others stays where it was.
 - **Dress** a bunched run with a shared outer jacket, lacing (threading with lock stitches),
   electrical tape, cable ties or spiral wrap.
 
-Three wires from push-in terminal blocks to a supply's screw terminals, inserted, bunched and
-dressed with no hand edits. The battery packs are drawn see-through. The supply, the terminal
-blocks and the AC inlet are plain stand-ins for the real parts.
-
-![Twisted pairs, crimped, bunched and held with cable ties](docs/images/bunch-ties.png)
-
-| Outer jacket | Spiral wrap, spade lugs at the supply |
-|---|---|
-| ![Bunched wires under one outer jacket](docs/images/bunch-jacket.png) | ![Bunched wires in spiral wrap, with spade lugs](docs/images/bunch-sleeve.png) |
+| Cable tie | Outer jacket |
+|:-:|:-:|
+| ![Bunched wires held with a cable tie](docs/images/bunch-ties.png) | ![Bunched wires under one outer jacket](docs/images/bunch-jacket.png) |
 
 **Editing**
 - Every cable is one object in its own component and timeline folder.
 - **Cables panel**: lists every cable. Click one to edit its properties. Nothing changes until you
   press **Apply**, and Apply only redoes what changed (a color change is just a recolor).
 - The next cable starts from the last one's settings.
-- **Sample Cables** builds one of every type side by side (the picture at the top).
+- **Sample Cables** builds one of every type side by side (the picture under Cable types).
 - Every entry is also an agent tool over SolidCraft's MCP server.
 
 ## Status
 
-### Working
+CableCauldron is in active development. Everything under Features works today; routes are good
+defaults that you can refine by hand. It's tested with unit tests, host tests on the real
+SolidCraft engine, and the three projects above, where no wire runs through another.
 
-- Insert, edit, recolor, re-strip and rebuild a cable, from the dialog or the Cables panel.
-- All cable types, sizes, color schemes, strips and the three terminations.
-- Breakout, Route Cable and hand-edited routes.
-- Routing in wire ducts: in by a slot between the fingers, along the duct, out by the slot nearest
-  the terminal. A whole test panel (TESTER, kept out of the repository: 35 wires into
-  breakers, a supply, relays, a contactor, a PLC, push-in and screw terminals, a barrier strip,
-  PE and mains bus bars, a receptacle and a circuit board, with a bunched and dressed harness)
-  wires with 32 of 35 routes on the grid.
-- Grid routing on real imported panel designs (C14 sockets, WAGO blocks, a supply's screw
-  terminals, fans).
-- Bunch, and all five Dress styles.
-- The plugin's own tests: unit tests against a stand-in host, plus host tests on the real
-  SolidCraft engine.
+<details>
+<summary><b>Known issues and limits</b></summary>
 
-### Partly working (known issues)
+### Known issues
 
-- **Routing.** On the 62-case test set from a real PDU chassis, 60 cases build. 54 routes still
-  break one of the routing rules somewhere (an extra bend, or leaving a terminal less cleanly than
-  it should). Routes are decent defaults that you refine and then Bunch. When the grid router finds
-  nothing, a simpler fallback planner takes over, and its routes are higher and slanted.
-- **Crowded panels.** A wire laid where earlier wires are in its way lays them again round it,
-  which can take a minute or more; where one can't be laid again, the new wire is planned round
-  it. A jacketed multi-core cable too thick for a duct's slots, its terminal close to the duct,
-  takes the fallback planner. A route round the end of a thin plate (a barrier, a backplate's
-  edge) can graze it slightly.
+- **Crowded designs are slower.** A wire laid where others are in its way lays them again round
+  it, which can take a minute or more.
+- **A wire can come out as a straight placeholder** when no way is found. The reply says so, and
+  you route it by hand.
+- **Not every wire joins a bunch.** Short wires between close terminals often have no room to
+  come together, and a bunch can take a longer way round than the wires did on their own. Dress
+  refuses wires that don't run together.
+- **Thin plates:** a route round the end of a barrier or a backplate can graze it slightly.
 - **Cases that don't build yet:** a jacket sweep on twisted pairs into spade lugs, and a 12 AWG
   2-conductor jumper into spades (the sweep fails inside the geometry kernel).
-- **Bunching wires from a row of C14 sockets** is untidy, and it can fail to bring them together
-  at all. When that happens, Dress finds no shared run and refuses.
-- **Not every wire joins the bunch.** If Bunch can't lay a wire beside the others, it leaves that
-  wire on its own route rather than make it worse. You can see this in the spiral-wrap picture
-  above, where one wire runs outside the wrap.
-- **Spiral wrap and lacing** leave a bend bare where it's tighter than the bundle is wide (the reply
-  says how many). Spiral wrap is built in pieces, so on thin wires a small step can show where two
-  meet.
-- **Dragging a route** too far in one go can make the sweep fail ("control net doubles back"). Undo
-  and drag a few points together, by less. Terminations and breakouts don't follow a drag until
-  you Apply the cable again.
+- **Spiral wrap and lacing** leave a bend bare where it's tighter than the bundle is wide.
+- **Dragging a route** too far in one go can make the sweep fail ("control net doubles back").
+  Undo and drag a few points together, by less. Terminations and breakouts don't follow a drag
+  until you Apply the cable again.
 - **Long jobs** (a big Bunch) are discarded by SolidCraft if you change the selection or design
-  while they run. Each route's search is capped so that jobs stay short.
+  while they run.
 
 ### Limits (by design, or from SolidCraft)
 
@@ -184,31 +217,18 @@ blocks and the AC inlet are plain stand-ins for the real parts.
 - Moving a cable's ends by hand.
 - Crimp or pin geometry inside connectors (terminations are one straight conductor per contact).
 
-## Install
+</details>
 
-Download `cablecauldron-0.34.0.zip` from [Releases](https://github.com/jbae-89/CableCauldron/releases). In SolidCraft, go to
-**Preferences › Plugins › Install plugin…** and pick the zip. Allow the permissions it asks for
-(your own settings, the design's id, and 4096 MiB of memory).
+## Contributing
 
-<!-- To build from source:
+Found a route that looks wrong? [Open an issue](https://github.com/jbae-89/CableCauldron/issues)
+with a picture and, if you can, the design. Odd layouts are the most useful kind.
 
-```sh
-cd src/cablecauldron
-nix develop -c ./build.sh          # tests, wasm, cablecauldron.zip
-nix develop -c ./build.sh --test   # also solidcraft-cli plugin check + plugin test
-``` -->
-
-## Repository
-
-- [src/cablecauldron/](src/cablecauldron/): the source. Its [README](src/cablecauldron/README.md)
-  is the full user guide, [CHANGELOG](src/cablecauldron/CHANGELOG.md) has every release, and
-  [docs/ROUTING.md](src/cablecauldron/docs/ROUTING.md) has the routing research.
-- [ROADMAP.md](ROADMAP.md): what works, what doesn't yet, and the phases planned.
-- [Releases](https://github.com/jbae-89/CableCauldron/releases): each version's plugin package
-  (`cablecauldron-X.Y.Z.zip`) and its source (`-src.zip`).
-- [docs/images/](docs/images/): the screenshots and the gallery above, rendered headless with
-  `solidcraft-cli snapshot`.
-- `LICENSE-MIT`, `LICENSE-APACHE`, `LICENSE-BRAND`, `NOTICE`: the licenses (below).
+- [src/cablecauldron/](src/cablecauldron/): the source, in Rust, compiled to WebAssembly
+- [CHANGELOG](src/cablecauldron/CHANGELOG.md): every release
+- [docs/ROUTING.md](src/cablecauldron/docs/ROUTING.md): how real panels are wired, and how the
+  router follows it
+- [ROADMAP.md](ROADMAP.md): what works, what doesn't yet, and what's planned
 
 ## License
 

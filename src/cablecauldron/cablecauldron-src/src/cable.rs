@@ -298,6 +298,8 @@ pub struct PartProbe {
     /// Wire ducts and cable trays: long open channels (by their boxes) that wires are laid in.
     /// Never taken as solid, however detailed (a slotted duct has hundreds of edges).
     channels: Vec<(V3, V3)>,
+    /// Where the parts were looked for: past this nothing's known (none: everywhere was).
+    known: Option<(V3, V3)>,
 }
 
 impl PartProbe {
@@ -344,6 +346,7 @@ impl PartProbe {
             cables: Vec::new(),
             channels: self.channels.clone(),
             bunched: self.bunched.clone(),
+            known: self.known,
         }
     }
 
@@ -359,6 +362,7 @@ impl PartProbe {
             cables: self.cables.clone(),
             channels: self.channels.clone(),
             bunched: self.bunched.clone(),
+            known: self.known,
         }
     }
 
@@ -396,7 +400,7 @@ impl PartProbe {
         Ok(out)
     }
 
-    fn part_hits(&self, h: &mut dyn Host, points: &[V3]) -> Result<Vec<String>> {
+    pub(crate) fn part_hits(&self, h: &mut dyn Host, points: &[V3]) -> Result<Vec<String>> {
         let mut hit = Vec::new();
         for (name, lo, hi) in &self.bodies {
             let inside: Vec<V3> = points
@@ -485,6 +489,12 @@ pub fn classified_summary() -> String {
 const NO_MEMO: bool = false;
 
 impl crate::grid::Space for ProbeSpace<'_, '_> {
+    fn inside_exact(&mut self, points: &[V3]) -> Result<Vec<bool>> {
+        let within = std::mem::replace(&mut self.exact_within, f64::INFINITY);
+        let r = self.inside_now(points);
+        self.exact_within = within;
+        r
+    }
     fn inside(&mut self, points: &[V3]) -> Result<Vec<bool>> {
         if NO_MEMO {
             return self.inside_now(points);
@@ -543,6 +553,9 @@ impl crate::grid::Space for ProbeSpace<'_, '_> {
     }
     fn channels(&self) -> Vec<(V3, V3)> {
         self.probe.channels.clone()
+    }
+    fn known(&self) -> Option<(V3, V3)> {
+        self.probe.known
     }
     fn lanes(&self) -> Vec<(Vec<V3>, f64)> {
         self.probe
@@ -741,11 +754,20 @@ pub fn route_points(h: &mut dyn Host, c: &CableRecord) -> Vec<V3> {
 }
 
 pub fn part_probe(h: &mut dyn Host, tag: &str, near: &[V3]) -> Result<PartProbe> {
+    // (Each route's sketch read once while it's put together.)
+    crate::path::keep_sketches(true);
+    let r = probe_parts(h, tag, near);
+    crate::path::keep_sketches(false);
+    r
+}
+
+fn probe_parts(h: &mut dyn Host, tag: &str, near: &[V3]) -> Result<PartProbe> {
     // Only bodies near the route (its ends and places, with room for it to go round), and no
     // cable's own bodies: measuring every body of a big design (or of many swept cables) is
     // what made planning slow.
     let doc = Document::load(h)?;
     let own = format!("{tag} ");
+    let mut known = None;
     let mut list = json!({"names_only": true});
     if !near.is_empty() {
         let lo: V3 =
@@ -754,6 +776,7 @@ pub fn part_probe(h: &mut dyn Host, tag: &str, near: &[V3]) -> Result<PartProbe>
             std::array::from_fn(|k| near.iter().map(|p| p[k]).fold(f64::NEG_INFINITY, f64::max));
         let room = (0.5 * dist(lo, hi)).max(50.0);
         list["within"] = json!({"min": lo.map(|x| x - room), "max": hi.map(|x| x + room)});
+        known = Some((lo.map(|x| x - room), hi.map(|x| x + room)));
     }
     let r = h.run("inspect.measure", &list)?;
     // The other cables near it, by their routes as drawn now.
@@ -764,6 +787,20 @@ pub fn part_probe(h: &mut dyn Host, tag: &str, near: &[V3]) -> Result<PartProbe>
         .flatten()
         .filter_map(|b| b.get("name").and_then(Value::as_str).map(String::from))
         .collect();
+    // (All their routes' sketches at once.)
+    if !near.is_empty() {
+        let ids: BTreeSet<u64> = doc
+            .cables
+            .iter()
+            .filter(|c| c.tag != tag)
+            .flat_map(|c| c.path.iter())
+            .filter_map(|p| match p {
+                PathPick::Curve(r) => Some(r.sketch),
+                _ => None,
+            })
+            .collect();
+        let _ = crate::path::inspect_sketches(h, ids);
+    }
     let mut cables = Vec::new();
     let mut bunched = BTreeSet::new();
     for c in doc
@@ -814,6 +851,7 @@ pub fn part_probe(h: &mut dyn Host, tag: &str, near: &[V3]) -> Result<PartProbe>
             cables,
             channels: Vec::new(),
             bunched,
+            known,
         });
     }
     let boxes = body_boxes(h, &names)?;
@@ -870,6 +908,21 @@ pub fn part_probe(h: &mut dyn Host, tag: &str, near: &[V3]) -> Result<PartProbe>
             channels.extend(far_ducts);
         }
     }
+    // (And the cables in them, however far off: a wire's lane is chosen among all of them.)
+    if !near.is_empty() && !channels.is_empty() {
+        for c in doc.cables.iter().filter(|c| c.tag != tag && !listed.iter().any(|n| c.owns(n))) {
+            let route = route_points(h, c);
+            if route.len() >= 2 {
+                if c.bunched {
+                    bunched.insert(c.tag.clone());
+                }
+                cables.push((c.tag.clone(), route, c.outside / 2.0));
+            }
+            for x in c.strip.extra.iter().filter(|x| x.run.len() >= 2) {
+                cables.push((c.tag.clone(), x.run.clone(), x.run_r));
+            }
+        }
+    }
     CHANNELS_SEEN.with(|c| {
         let mut c = c.borrow_mut();
         for (_, l, h) in &channels {
@@ -888,6 +941,7 @@ pub fn part_probe(h: &mut dyn Host, tag: &str, near: &[V3]) -> Result<PartProbe>
         cables,
         channels: channels.into_iter().map(|c| (c.1, c.2)).collect(),
         bunched,
+        known,
     })
 }
 
@@ -3627,14 +3681,28 @@ fn cut_back_keeping(
         let mut seen_any = false;
         let mut said: Vec<String> = Vec::new();
         for p in &all {
-            let Some(pts) = crate::mesh::fresh_corners(h, p) else {
-                continue;
+            // (A piece SolidCraft sends no mesh of: by the corners of its box.)
+            let mut boxed = None;
+            let pts = match crate::mesh::fresh_corners(h, p) {
+                Some(pts) if !pts.is_empty() => pts,
+                _ => {
+                    said.push(format!("{p}: no mesh"));
+                    let Some((lo, hi)) = body_bboxes(h, std::slice::from_ref(p))?.remove(p) else {
+                        continue;
+                    };
+                    let nearest: V3 = std::array::from_fn(|k| tip[k].clamp(lo[k], hi[k]));
+                    boxed = Some(dist(nearest, tip));
+                    (0..8)
+                        .map(|c| std::array::from_fn(|k| if c >> k & 1 == 0 { lo[k] } else { hi[k] }))
+                        .collect()
+                }
             };
             seen_any = true;
-            let near = pts
-                .iter()
-                .map(|v| dist(*v, tip))
-                .fold(f64::INFINITY, f64::min);
+            let near = boxed.unwrap_or_else(|| {
+                pts.iter()
+                    .map(|v| dist(*v, tip))
+                    .fold(f64::INFINITY, f64::min)
+            });
             let side = |v: &V3| dot(sub(*v, q), n) * tip_side;
             let on_tip = pts.iter().any(|v| side(v) > 1e-3);
             let on_far = pts.iter().any(|v| side(v) < -1e-3);
@@ -3832,7 +3900,6 @@ fn core_run(
     probe: &mut PartProbe,
     from: V3,
     out: V3,
-    via: Option<&(Vec<V3>, V3)>,
     to: crate::route::End,
     bends: crate::route::Bends,
     size: f64,
@@ -3846,49 +3913,20 @@ fn core_run(
     };
     let costs = crate::grid::Costs::new(bends.radius, size);
     let mut why = String::new();
-    let mut found: Vec<Vec<V3>> = Vec::new();
-    // On its lane in the duct first (the grid only out of the duct to its terminal).
-    if let Some((lane, exit)) = via
-        && let Some(&start) = lane.last()
-    {
-        let a = crate::grid::Tip {
-            at: start,
-            out: Some(*exit),
-            lead: size.max(1.0),
-        };
-        let last = crate::grid::route_tight_grid(
-            a,
-            b,
-            costs.clone(),
-            &mut ProbeSpace {
-                probe: &*probe,
-                h: &mut *h,
-                exact_near: vec![start, to.at],
-                exact_within: 15.0,
-            },
-            &mut why,
-        )?;
-        for g in last.into_iter().flatten() {
-            let mut pts = vec![
-                from,
-                crate::geom::add(from, crate::geom::scale(out, size.max(1.0))),
-            ];
-            pts.extend(lane.iter().copied());
-            pts.extend(g.into_iter().skip_while(|p| dist(*p, start) < 1e-6));
-            pts.dedup_by(|x, y| dist(*x, *y) < 1e-6);
-            found.push(pts);
-        }
-    }
     let a = crate::grid::Tip {
         at: from,
         out: Some(out),
         lead: size.max(1.0),
     };
-    found.extend(
-        crate::grid::route_tight(
+    let keep = [0.5, lead_b + 0.5];
+    let mut best: Option<(route::Plan, Vec<String>)> = None;
+    // Along the ducts first, then the grid's ways.
+    crate::grid::NET_TRY.with(|n| n.set(true));
+    for _ in 0..2 {
+        let found = crate::grid::route_tight(
             a,
             b,
-            costs,
+            costs.clone(),
             &mut ProbeSpace {
                 probe: &*probe,
                 h: &mut *h,
@@ -3897,12 +3935,9 @@ fn core_run(
             },
             &mut why,
         )?
-        .into_iter()
-        .flatten(),
-    );
-    let keep = [0.5, lead_b + 0.5];
-    let mut best: Option<(route::Plan, Vec<String>)> = None;
-    for pts in found {
+        .unwrap_or_default();
+        let on_net = crate::grid::NET_ROUTE.with(|r| r.get());
+        for pts in found {
         let radii = route::radii_keeping_ends(&pts, bends.radius, keep, bends.hard);
         let plan = route::fillet_radii(&pts, &radii);
         if plan.pieces.is_empty()
@@ -3925,6 +3960,10 @@ fn core_run(
             && best.as_ref().is_none_or(|(_, b)| hits.len() < b.len())
         {
             best = Some((plan, hits));
+        }
+    }
+        if !on_net {
+            break;
         }
     }
     if let Some(b) = best {
@@ -3954,137 +3993,6 @@ fn plan_points(plan: &crate::route::Plan) -> Vec<V3> {
         pts.push(p.end());
     }
     pts
-}
-
-/// Breakout cores parting in a wire duct (the cut at `q`, the cores leaving it along `out`,
-/// square to the duct, toward the wall their terminals are beyond): for each core (its start
-/// and its terminal, of `cores`), a lane along the duct to beside its terminal, as corners from
-/// its start (not included) to the lane's end, and the way out of the duct from there; and
-/// each core's rank. The core whose terminal is nearest along the duct gets the lane nearest
-/// that wall, the next the one inside it, and so on (a level up when the floor is full or
-/// another cable is there): each leaves the duct before the next one's lane passes, so none
-/// crosses another. None when the cut isn't in a duct, or the terminals aren't beyond its wall.
-#[allow(clippy::type_complexity)]
-fn core_lanes(
-    h: &mut dyn Host,
-    probe: &PartProbe,
-    q: V3,
-    out: V3,
-    cores: &[(V3, V3)],
-    r: f64,
-) -> Result<Option<(Vec<(Vec<V3>, V3)>, Vec<usize>)>> {
-    use crate::grid::Space;
-    let mut space = ProbeSpace {
-        probe,
-        h,
-        exact_near: vec![q],
-        exact_within: 60.0,
-    };
-    let chs = crate::pathways::channels(&mut space)?;
-    let others = space.lanes();
-    let Some(ch) = chs
-        .iter()
-        .find(|c| (0..2).all(|k| q[k] > c.lo[k] && q[k] < c.hi[k]))
-        .copied()
-    else {
-        return Ok(None);
-    };
-    let (k, m) = (ch.k, ch.m);
-    if out[m].abs() < 0.7 || cores.is_empty() {
-        return Ok(None);
-    }
-    let e = out[m].signum();
-    if cores.iter().any(|(_, t)| (t[m] - ch.mid) * e < ch.half) {
-        return Ok(None);
-    }
-    let step = 2.0 * r + 0.6;
-    let z0 = ch.floor + r + 0.3;
-    let n_across = ((2.0 * (ch.half - r)) / step).floor().max(0.0) as usize + 1;
-    let (k0, k1) = (ch.lo[k] + 6.0, ch.hi[k] - 6.0);
-    let free = |off: f64, z: f64, s0: f64, s1: f64| {
-        let p = ch.at(s0.min(s1), off, z);
-        let p1 = ch.at(s0.max(s1), off, z);
-        others.iter().all(|(route, ro)| {
-            route.iter().all(|x| {
-                let inside = (0..3).all(|j| x[j] > ch.lo[j] - 1.0 && x[j] < ch.hi[j] + 1.0);
-                !inside || crate::geom::dist_to_segment(*x, p, p1) >= r + ro + 0.2
-            })
-        })
-    };
-    let mut lanes: Vec<Option<(Vec<V3>, V3)>> = vec![None; cores.len()];
-    let mut rank = vec![0usize; cores.len()];
-    let mut next_rank = 0;
-    for dir in [1.0, -1.0] {
-        let mut group: Vec<usize> = (0..cores.len())
-            .filter(|i| ((cores[*i].1[k] - q[k]) >= 0.0) == (dir > 0.0))
-            .collect();
-        group.sort_by(|a, b| {
-            (cores[*a].1[k] - q[k])
-                .abs()
-                .total_cmp(&(cores[*b].1[k] - q[k]).abs())
-        });
-        let (mut level, mut j) = (0usize, 0usize);
-        for i in group {
-            let (from, t) = cores[i];
-            let s1 = t[k].clamp(k0, k1);
-            // Its lane's start: square across from where it leaves the jacket (the cores leave
-            // it side by side, each straight across to above its own lane).
-            let s0 = from[k];
-            let mut found = None;
-            while level < 4 {
-                if j >= n_across {
-                    level += 1;
-                    j = 0;
-                    continue;
-                }
-                let off = e * (ch.half - r - 0.3 - j as f64 * step);
-                let z = z0 + level as f64 * step;
-                j += 1;
-                if free(off, z, s0, s1) {
-                    found = Some((off, z));
-                    break;
-                }
-            }
-            let Some((off, z)) = found else {
-                return Ok(None);
-            };
-            let mut exit = [0.0; 3];
-            exit[m] = e;
-            let p1 = ch.at(s0, off, z);
-            let p2 = ch.at(s1, off, z);
-            // Across at the jacket's height to above its lane (each core square across at its
-            // own place along, the outer lanes' further back, so none crosses another), then
-            // straight down onto the floor (the jacket comes in over the duct's wall, its cores
-            // lie on the floor).
-            let mut pts = Vec::new();
-            let mut above = p1;
-            above[2] = from[2];
-            if from[2] - z > 2.0 * r {
-                pts.push(above);
-            }
-            pts.push(p1);
-            if (s1 - s0).abs() > 1e-6 {
-                pts.push(p2);
-            }
-            lanes[i] = Some((pts, exit));
-            rank[i] = next_rank;
-            next_rank += 1;
-        }
-    }
-    let out = lanes.into_iter().collect::<Option<Vec<_>>>();
-    if let Some(l) = &out {
-        h.log(&format!(
-            "breakout: cores on lanes {:?} (rank {:?})",
-            l.iter()
-                .map(|(p, _)| p
-                    .iter()
-                    .map(|x| x.map(|v| (v * 10.0).round() / 10.0))
-                    .collect::<Vec<_>>())
-                .collect::<Vec<_>>(),
-            rank
-        ));
-    }
-    Ok(out.map(|l| (l, rank)))
 }
 
 /// [`cut_center`] on the body named `body`, or, when it's no longer there under that name (a
@@ -4855,14 +4763,12 @@ fn break_out(
         })?;
         cores.push((i, from, term));
     }
-    // Parted in a wire duct: each core on its own lane along the duct to its terminal, the
-    // nearest terminal's on the lane nearest the wall they leave by, so none crosses another.
-    let ends: Vec<(V3, V3)> = cores.iter().map(|(_, f, t)| (*f, t.end.at)).collect();
-    let lanes = core_lanes(h, &probe, cut.q, out, &ends, size / 2.0)?;
+    // The one whose terminal is nearest first: each of the rest then goes round it.
     let mut order: Vec<usize> = (0..cores.len()).collect();
-    if let Some((_, rank)) = &lanes {
-        order.sort_by_key(|n| rank[*n]);
-    }
+    order.sort_by(|a, b| {
+        let far = |n: &usize| dist(cores[*n].1, cores[*n].2.end.at);
+        far(a).total_cmp(&far(b))
+    });
     // (Those laid already: in the way of the next.)
     let mut laid: Vec<(String, Vec<V3>, f64)> = Vec::new();
     for n in order {
@@ -4871,13 +4777,11 @@ fn break_out(
         let field = format!("conductor_{}", i + 1);
         let mut probe_here = probe.without(term.body.as_deref());
         probe_here.cables.extend(laid.iter().cloned());
-        let via = lanes.as_ref().map(|(v, _)| &v[n]);
         let (plan, hits) = core_run(
             h,
             &mut probe_here,
             from,
             out,
-            via,
             term.end,
             bends,
             size,
@@ -5610,6 +5514,7 @@ mod tests {
                     1.0,
                 ),
             ],
+            known: None,
         };
         // Crosses Cable 1 square; passes Cable 2 by 5 mm.
         assert_eq!(

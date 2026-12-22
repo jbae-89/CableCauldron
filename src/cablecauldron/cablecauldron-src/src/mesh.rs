@@ -271,7 +271,10 @@ fn load_at(h: &mut dyn Host, body: &str, tolerances: &[f64]) -> Option<Mesh> {
                 r = Some(x);
                 break;
             }
-            Err(_) => crate::forget_host_error(),
+            Err(e) => {
+                h.log(&format!("mesh: {body} at {tol} mm: {e}"));
+                crate::forget_host_error()
+            }
         }
     }
     let r = r?;

@@ -41,7 +41,7 @@ differ in these ways:
 1. **A duct beside every terminal row.** The duct runs parallel to the row, 20 to 40 mm from it.
    Each wire leaves its terminal straight and drops into the duct slot in line with that
    terminal. Outside the duct a wire never travels sideways; its only sideways move is a small S
-   bend when the slot is slightly off line. All travel along the panel happens inside ducts.
+   bend, short and close by the duct, when the slot is slightly off line. All travel along the panel happens inside ducts.
 2. **The visible part is a comb.** Between a terminal row and its duct the wires are parallel,
    evenly spaced, equal in length and the same shape. One wire that is taut, slanted or longer
    than the rest stands out at once.
@@ -90,34 +90,44 @@ These rules can each be checked on a wired panel, so a TESTER run can be scored:
   terminal may be half the run's radius; where room is short it is the one that gives way.
   Each turn costs extra, so turns are few. Running beside other cables is
   cheaper, so new wires join existing runs.
-- **In wire ducts (pathways).** Each end takes a duct within reach of it, the pair that gives
-  the shortest route (along the ducts, and out to each end at one and a half times the cost). The route
-  runs along the ducts and risers with the fewest changes of duct, and the grid finds only the
-  way from each terminal into its duct and, where a corner is blocked, from one duct into the
-  next through their slots. In each duct the wire takes a lane in order among the wires there:
-  the one that leaves first, by a wall, lies nearest that wall, so no wire crosses another where
-  it leaves. If there's no room in that order, the duct is packed again and the wires that move
-  are laid again. A pathway route that goes the long way round, or whose way into the duct
-  wanders, is refused, and the grid's route is used instead.
+- **Built, not searched for.** A tidy route has a known shape, so CableCauldron builds it, and
+  only falls back on the grid where that finds no way. Nothing about a design is assumed: ducts,
+  their openings, the floor and the parts' footprints are all measured on the parts themselves.
+  - **Two terminals facing each other**, near: straight across, with a soft S when they're out of
+    line.
+  - **In wire ducts** (`pathways.rs`). Straight out of the terminal, a soft S close by the duct,
+    and square through the nearest opening the wire fits (a slot, a gap, or over the wall's top).
+    A terminal uses the duct it faces. Then down onto a lane, along, and out the same way. The
+    ways in and the lanes are chosen together, against the other wires as they lie. Crossing one
+    costs most, then height, then length. A short run keeps by the wall it leaves by and a long
+    one further in, so later wires nest with it. From one duct into the next it goes at its own
+    height where the walls are open, else by the lowest opening above.
+  - **Along the floor** (`floor.rs`), where there are no ducts for it. Out of the terminal, down
+    to the floor both ends stand on, and along it on square tracks: by the parts' sides, and
+    beside the wires already there. Never under a part, a board on standoffs included, nor past
+    the edge of the plate. Where the floor's full it lies on what's there. A terminal that can't
+    reach its duct straight goes along the floor to an opening. It never goes past the area
+    where the parts were measured: what looks empty there needn't be.
+  - **Part of each.** Where the ducts are only the long way round, a wire uses the duct it faces
+    as far as that helps and goes along the floor from there, when that's shorter.
+  - **Crossing** another wire is one low hump straight over it; close to a corner the wire stays
+    up round the corner.
+  - **Moving over.** When a new wire would cross fewer wires with one of those moved over, that
+    one is laid again round it (never a harness, nor a cable broken out), unless that makes the
+    two longer by more than 60 mm for each crossing saved.
 - **Bunch (dress a set of wires).**
-  1. The wire that comes furthest is routed first as the trunk, on the grid, with room for the
-     whole bundle. That's the one whose end is furthest from where the bunch goes. Its route
-     passes the other wires' terminals on its way.
-  2. The others lie beside it in lanes, touching, in the order they break out. The lanes bend
-     concentrically round the trunk's corners, so no wire crosses another.
-  3. Each wire's way out of its terminal is a copy of the trunk wire's way out of its own (the
-     same straight, the same bends, the same drop to the base). Only the straight that takes it
-     sideways into its lane is longer or shorter. So every wire into one row of terminals has
-     the same bends, and each drops into its lane beside the trunk's run right where it passes:
-     the wires are combed in.
-  4. Wires join and leave the bundle square to it, beside their own terminals. Where there's
-     no straight to lengthen (coming down off a part into a row of terminals), they fan out
-     over a few bends' length.
+  1. The wire that comes furthest is laid first, afresh, with room beside it for the rest (one
+     routed by hand stays as it is). On the floor a bunch lies a tie's thickness off it.
+  2. The others follow in the order of their terminals, nearest first: each along the floor,
+     touching those laid already wherever they go its way. They nest round the corners and fan
+     out to their terminals in order. In a duct each keeps its own lane.
+  3. Where that finds no way, a wire copies the first one's way out of its terminal and lies in
+     a lane beside its run, or is laid on the grid beside the others.
 - **Dress (after Bunch).** The wires' routes as drawn are walked to find where two or more lie
   touching (one touching another that touches a third counts too); a wire joining or leaving
   starts a new stretch. Over each stretch: a jacket (only where all of them run together),
   twine or a spiral wrap wound round, or bands of tape or cable ties on the straights about
-  every 50 mm. The middle line of a stretch is rebuilt as lines and arcs (its straights found
+  every 50 mm. A tie moves along, off a part or a wire that isn't in the bunch. The middle line of a stretch is rebuilt as lines and arcs (its straights found
   again and met at corners, each rounded as the wires turn there), so it sweeps cleanly.
 
 ## Sources
