@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 awg = json.loads((ROOT / "cablecauldron-src/data/awg.json").read_text())
 sizes = awg["sizes"]
 stranded = awg["stranded_scale"]
-VERSION = "0.34.0"
+VERSION = "0.35.0"
 DEFAULT_AWG = "22"
 
 TYPES = [("c1", "1 conductor"), ("c2", "2 conductor"), ("c3", "3 conductor"), ("c4", "4 conductor"), ("c5", "5 conductor"),

@@ -3893,7 +3893,8 @@ fn stubs_in_box(h: &mut dyn Host, q: V3, tip: V3, outside: f64) -> Result<BTreeS
 /// `out`) to its termination `to`: planned as a wire is (along the pathways, else on the grid),
 /// rounded at its bends; the best that only touches other cables if none is clear, else a
 /// straight placeholder (never a way through the air).
-#[allow(clippy::too_many_arguments)]
+/// `mates`: the cable's other cores laid already (their whole runs): it keeps clear of them from
+/// the jacket on, turning off later than they do where it has to.
 #[allow(clippy::too_many_arguments)]
 fn core_run(
     h: &mut dyn Host,
@@ -3904,6 +3905,7 @@ fn core_run(
     bends: crate::route::Bends,
     size: f64,
     lead_b: f64,
+    mates: &[(String, Vec<V3>)],
 ) -> Result<(crate::route::Plan, Vec<String>)> {
     use crate::route;
     let b = crate::grid::Tip {
@@ -3913,14 +3915,21 @@ fn core_run(
     };
     let costs = crate::grid::Costs::new(bends.radius, size);
     let mut why = String::new();
+    let keep = [0.5, lead_b + 0.5];
+    let mut best: Option<(route::Plan, Vec<String>)> = None;
+    // Along the ducts first, then the grid's ways; with others laid, straight on a little
+    // further before it turns, too (the cores nest at their bends, not run through each other).
+    let leads: &[f64] = if mates.is_empty() {
+        &[1.0]
+    } else {
+        &[1.0, 2.2, 3.4, 4.6]
+    };
+    for lead in leads {
     let a = crate::grid::Tip {
         at: from,
         out: Some(out),
-        lead: size.max(1.0),
+        lead: (lead * size).max(1.0),
     };
-    let keep = [0.5, lead_b + 0.5];
-    let mut best: Option<(route::Plan, Vec<String>)> = None;
-    // Along the ducts first, then the grid's ways.
     crate::grid::NET_TRY.with(|n| n.set(true));
     for _ in 0..2 {
         let found = crate::grid::route_tight(
@@ -3952,11 +3961,18 @@ fn core_run(
             (size / 2.0).max(0.5),
             (1.5 * size).min(plan.length / 4.0),
         );
-        let hits = probe.hits(h, &probes)?;
+        let mut hits = probe.hits(h, &probes)?;
+        for m in mates_met(&plan_points(&plan), size, mates) {
+            if !hits.contains(&m) {
+                hits.push(m);
+            }
+        }
         if hits.is_empty() {
             return Ok((plan, hits));
         }
-        if hits.iter().all(|x| probe.is_cable(x))
+        if hits
+            .iter()
+            .all(|x| probe.is_cable(x) || mates.iter().any(|m| m.0 == *x))
             && best.as_ref().is_none_or(|(_, b)| hits.len() < b.len())
         {
             best = Some((plan, hits));
@@ -3965,6 +3981,7 @@ fn core_run(
         if !on_net {
             break;
         }
+    }
     }
     if let Some(b) = best {
         return Ok(b);
@@ -3978,6 +3995,21 @@ fn core_run(
         route::fillet_radii(&corners, &radii),
         vec!["no route found (a straight placeholder)".into()],
     ))
+}
+
+/// Which of a cable's other cores (`mates`) a core's run through `pts` runs into, both `size`
+/// across. They leave the jacket touching: a hair less than touching is clear.
+fn mates_met(pts: &[V3], size: f64, mates: &[(String, Vec<V3>)]) -> Vec<String> {
+    mates
+        .iter()
+        .filter(|(_, run)| {
+            pts.windows(2).any(|p| {
+                run.windows(2)
+                    .any(|q| crate::geom::segment_dist(p[0], p[1], q[0], q[1]) < 0.97 * size)
+            })
+        })
+        .map(|m| m.0.clone())
+        .collect()
 }
 
 /// Points along a plan (each piece's ends and a few between): to keep the next route off it.
@@ -4699,6 +4731,29 @@ fn thickness(h: &mut dyn Host, body: &str, p: V3, n: V3, r: f64) -> Result<Optio
     Ok(None)
 }
 
+/// The orders to lay a cable's cores in: `first`, then its others (all of them for up to three
+/// cores; for more, each core in turn moved to the front, and the reverse).
+fn lay_orders(first: &[usize]) -> Vec<Vec<usize>> {
+    let mut out = vec![first.to_vec()];
+    let mut add = |o: Vec<usize>| {
+        if !out.contains(&o) {
+            out.push(o);
+        }
+    };
+    add(first.iter().rev().copied().collect());
+    for k in 0..first.len() {
+        let mut o = first.to_vec();
+        let x = o.remove(k);
+        o.insert(0, x);
+        add(o.clone());
+        if first.len() == 3 {
+            o.swap(1, 2);
+            add(o);
+        }
+    }
+    out
+}
+
 /// Each picked conductor's own route, from where it leaves the jacket to its terminal, swept as
 /// its copper and insulation, the insulation stripped back `insulation` mm at the terminal.
 #[allow(clippy::too_many_arguments)]
@@ -4763,41 +4818,66 @@ fn break_out(
         })?;
         cores.push((i, from, term));
     }
-    // The one whose terminal is nearest first: each of the rest then goes round it.
-    let mut order: Vec<usize> = (0..cores.len()).collect();
-    order.sort_by(|a, b| {
+    // The one whose terminal is nearest first: each of the rest then goes round it. When one
+    // finds no clear way past those laid before it, they're laid in other orders, and the order
+    // with the fewest runs into anything is kept.
+    let mut first: Vec<usize> = (0..cores.len()).collect();
+    first.sort_by(|a, b| {
         let far = |n: &usize| dist(cores[*n].1, cores[*n].2.end.at);
         far(a).total_cmp(&far(b))
     });
-    // (Those laid already: in the way of the next.)
-    let mut laid: Vec<(String, Vec<V3>, f64)> = Vec::new();
-    for n in order {
-        let (i, from, term) = &cores[n];
-        let (i, from) = (*i, *from);
-        let field = format!("conductor_{}", i + 1);
-        let mut probe_here = probe.without(term.body.as_deref());
-        probe_here.cables.extend(laid.iter().cloned());
-        let (plan, hits) = core_run(
-            h,
-            &mut probe_here,
-            from,
-            out,
-            term.end,
-            bends,
-            size,
-            term.min_lead,
-        )
-        .map_err(|e| match e {
-            Error::Invalid { reason, .. } => Error::invalid(&field, reason),
-            other => other,
-        })?;
-        // (Not where they all leave the jacket together, touching: from a few sizes out.)
-        let pts: Vec<V3> = plan_points(&plan)
-            .into_iter()
-            .filter(|p| dist(*p, cut.q) > 4.0 * size + section.outside())
-            .collect();
-        laid.push((format!("{} conductor {}", rec.tag, i + 1), pts, size / 2.0));
-        let term = cores[n].2.clone();
+    let mut best: Option<(usize, Vec<(usize, route::Plan, Vec<String>)>)> = None;
+    for order in lay_orders(&first) {
+        // (Those laid already: in the way of the next.)
+        let mut laid: Vec<(String, Vec<V3>, f64)> = Vec::new();
+        let mut mates: Vec<(String, Vec<V3>)> = Vec::new();
+        let mut runs = Vec::new();
+        for n in order {
+            let (i, from, term) = &cores[n];
+            let (i, from) = (*i, *from);
+            let field = format!("conductor_{}", i + 1);
+            let mut probe_here = probe.without(term.body.as_deref());
+            probe_here.cables.extend(laid.iter().cloned());
+            let (plan, hits) = core_run(
+                h,
+                &mut probe_here,
+                from,
+                out,
+                term.end,
+                bends,
+                size,
+                term.min_lead,
+                &mates,
+            )
+            .map_err(|e| match e {
+                Error::Invalid { reason, .. } => Error::invalid(&field, reason),
+                other => other,
+            })?;
+            // (The search keeps off them past where they all leave the jacket together,
+            // touching; `mates` checks each run whole.)
+            let name = format!("{} conductor {}", rec.tag, i + 1);
+            let pts = plan_points(&plan);
+            laid.push((
+                name.clone(),
+                pts.iter()
+                    .copied()
+                    .filter(|p| dist(*p, cut.q) > 1.5 * size + section.outside() / 2.0)
+                    .collect(),
+                size / 2.0,
+            ));
+            mates.push((name, pts));
+            runs.push((n, plan, hits));
+        }
+        let bad: usize = runs.iter().map(|r| r.2.len()).sum();
+        if best.as_ref().is_none_or(|b| bad < b.0) {
+            best = Some((bad, runs));
+        }
+        if bad == 0 {
+            break;
+        }
+    }
+    for (n, plan, hits) in best.map(|b| b.1).unwrap_or_default() {
+        let i = cores[n].0;
         if !hits.is_empty() {
             notes.push(format!(
                 "conductor {}'s run passes through {}",
@@ -4806,7 +4886,7 @@ fn break_out(
             ));
         }
         plans.push((i, plan));
-        terms.insert(i, term);
+        terms.insert(i, cores[n].2.clone());
     }
     // Each run's last straight is drawn in two where its insulation ends (the strip its
     // termination needs): the insulation is swept only up to there, the copper all the way. No
@@ -5478,6 +5558,23 @@ mod tests {
                 ]
             })
             .collect()
+    }
+
+    #[test]
+    fn a_cables_cores_are_laid_in_every_order_and_kept_apart() {
+        assert_eq!(lay_orders(&[0]), vec![vec![0]]);
+        assert_eq!(lay_orders(&[1, 0]), vec![vec![1, 0], vec![0, 1]]);
+        let three: BTreeSet<Vec<usize>> = lay_orders(&[2, 0, 1]).into_iter().collect();
+        assert_eq!(three.len(), 6);
+        assert_eq!(lay_orders(&[2, 0, 1])[0], vec![2, 0, 1]);
+        assert!(lay_orders(&[0, 1, 2, 3, 4]).len() <= 6);
+        // Two cores leave the jacket touching, side by side: clear; one turning down through
+        // the other: not.
+        let laid = vec![("blue".to_string(), vec![[0.0, 0.0, 0.0], [20.0, 0.0, 0.0]])];
+        let beside = [[0.0, 0.0, 4.0], [20.0, 0.0, 4.0]];
+        assert!(mates_met(&beside, 4.0, &laid).is_empty());
+        let down = [[0.0, 0.0, 4.0], [10.0, 0.0, 4.0], [10.0, 0.0, -20.0]];
+        assert_eq!(mates_met(&down, 4.0, &laid), vec!["blue".to_string()]);
     }
 
     #[test]

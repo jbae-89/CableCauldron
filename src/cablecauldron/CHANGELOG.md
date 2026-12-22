@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.35.0
 
 Routes are built now, not searched for (a second look at the photos of good panels, and at
 wired panels straight from above). For any electronics project, with wire ducts or without:
@@ -54,8 +54,15 @@ wired panels straight from above). For any electronics project, with wire ducts 
 - **Dress again and the new dress takes the old one's place,** where it was added over it.
 - **Quicker:** the grid search runs only where nothing can be built. Reading the other wires'
   routes took one `document.inspect` a wire (83 in one insert); now it's one in all.
-- **Results:** no wire overlaps another in the final runs of three test projects, and one jacket
-  grazes a part (the panel's W12, 0.3 mm³ into the edge of a duct's slot): TESTERa (a control panel, 33 wires, and again with a left riser), TESTERb (a guitar
+- **Fixed: a cable's cores no longer run through each other** where they part, inside the jacket's
+  end or in the duct. Each core is checked against the others from the jacket on, turns off later
+  than they do where it has to, and the cores are laid in another order when the first has no
+  clear way (a 12 AWG field cable's three cores overlapped by up to 13 mm³).
+- **Fixed:** a single wire's color is no longer the next multi-core cable's jacket color (a mains
+  cable inserted after a ground wire came out with a green-yellow jacket).
+- **Fixed:** a field cable goes straight through the duct's wall before it turns, where its jacket
+  used to graze the edge of the slot.
+- **Results:** no wire overlaps another, or a part, in the final runs of three test projects: TESTERa (a control panel, 33 wires, and again with a left riser), TESTERb (a guitar
   pedal, 16 wires) and TESTERc (a quadcopter, 25 wires). Most inserts take 1 to 20 s; the
   slowest, moving a wire over on the full panel, about a minute.
 

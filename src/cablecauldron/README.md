@@ -2,130 +2,32 @@
 
 ![CableCauldron](cablecauldron/icons/cablecauldron.svg)
 
-Insert jacketed cables, lay them where they go, terminate or break out the conductors to their
-contacts, strip the ends so you can model spade connectors, ferrules and the like, and recolor
-any of them from one setting.
+Notes for developers: how the plugin works inside, its limits, and how to build and test it. For
+how to use it, see the
+[feature guide](https://github.com/jbae-89/CableCauldron/blob/main/docs/FEATURES.md).
 
-## Workflow
-
-The usual order: **Insert Wire** for each wire (or cable), **Bunch** the ones that run the same
-way, then **Dress** them (jacket, threading, tape, ties or spiral wrap). See
-[Insert, Bunch, Dress](#insert-bunch-dress).
-
-Each cable is one object: its type, its layers (conductor, insulation, jacket), each layer's
-outside diameter and how far it's stripped back at each end, its colors and its route.
-
-1. **Insert Wire.** Select up to two ends first (faces, hole or pin edges, sketch points) or
-   nothing, then click **Insert Wire**: the selection carries into the dialog. Every property of
-   the cable is there, by layer:
-   - **Cable**: type, layout, name, color scheme, **Sizes** (from the gauge, or Custom).
-   - **Conductor**: solid or stranded, gauge, diameter.
-   - **Insulation**: outside diameter; stripped at end A and at end B.
-   - **Jacket**: on or off, outside diameter (a flat cable: its thickness), color; stripped at
-     end A and at end B.
-   - Twist and lay length, roll, minimum bend.
-   With Sizes "From the gauge" the diameters are filled in from the gauge and grayed; pick
-   Custom to type your own. Optionally pick places for it to **Lay on**, in order: a face (the
-   cable lies on it, its side on the face), an edge (it goes over it), a point (its center passes
-   through it), a hole (through it). With no ends, it's a wire of **Length** from the origin.
-   **Terminations** (its own section): tick **Terminate end A** (or B), pick **Spade lug**,
-   **Solder** or **Crimp ferrule**, and pick each conductor's contact. They're picked before the
-   route is planned: leave that end out of **Ends** and the cable is placed back from its
-   contacts (square out of them, with room for the conductors to fan out and bend to each), and
-   planned to arrive there.
-   **Straight lead at end A / B** (section Ends): how far the cable runs straight out of each
-   end before it may bend. 0 is automatic (the end's strip + 1 mm, at least 2x the cable's size);
-   set it to anything down to the stripped length.
-   **The next cable starts from the last one's settings** (type, gauge, sizes, colors, strips,
-   name, component; not its ends, places or length), in Route Cable too, and in other designs.
-   A color scheme, jacket, twist or lay length that follows the type or gauge goes back to the
-   new type's own default when you pick another type or gauge.
-2. **Edit it as an object**, either way:
-   - **Cables Panel** (ribbon) opens the docked **Cables** panel: every cable (type, gauge,
-     length, strips, ends) on its **Cables** tab. Click one: its properties fill the other tabs
-     (**Cable**, **Layers**, **Jacket**, **Ends**, **Shape**), and it's selected in the design.
-     A setting the cable doesn't use (twist on one conductor, roll on a round cable, jacket
-     settings without a jacket) shows "not used" and can't be changed. Change any fields: they're only noted (the **Changes** line lists
-     them); **nothing in the design changes until you press Apply**, which builds them into the
-     cable in one go, and **Discard** drops them. Type numbers in mm (or add `cm` or `in`): the
-     panel's number fields are typed, not dragged. Apply with nothing noted builds the cable
-     again along its route as it is now. **Refresh** relists the cables.
-   - or click **Cable** on the ribbon with a cable selected (clicking it in the panel does that):
-     its whole dialog, filled in.
-   Only what changed is redone: colors alone are just recolored, strips alone are just stripped
-   again, anything else builds the cable again in place (same names and component), its
-   terminations and breakouts redone.
-3. **Change the route.** Edit the route sketch ("Cable 1 route", in the cable's component) and
-   drag its points: the cable follows when you finish the sketch. You can also delete the curve
-   (or part of the route) and draw **lines** in its place, end to end with the rest: on
-   **Apply**, the sharp corners where pieces meet are rounded at the cable's bend radius and the
-   route is drawn again as its usual draggable curve, its ends where they were. **Its ends stay put**: the
-   straight lead out of each end is fixed, so the cable keeps leaving its terminal square. Then apply the Cable dialog to redo its strips
-   and terminations on the new shape. Or, in the dialog, give it new places to lie on, **Clear
-   its places** or **Plan again**: the route is planned afresh between the same ends.
-4. **Terminate** (or **Breakout**) the conductors: pick the cable, the end, a **Termination**
-   and a contact face (or a hole's edge) per conductor (or do it in Insert Wire, above).
-   - **Spade lug**: a fork lug crimped on the bare copper, lying flat on the face, its fork round
-     the point picked (pick a hole's edge to center it on the stud's hole). Sized from the gauge:
-     the stud (#4, #6, #8, #10, 1/4"), a barrel that fits the copper, a tongue in proportion.
-   - **Solder** (a 90 degree through-hole joint): the insulated conductor bends square to the
-     face, the insulation stops 1 mm short of it, and the copper goes through the part (thickness
-     measured) and out past a solder cone on the far side, with a small fillet where it goes in.
-   - **Crimp ferrule**: a bootlace ferrule over the bare copper, square to the face, its collar
-     over the insulation in its size's DIN 46228-4 color; picked by a hole's edge, it's pushed
-     into the hole (a terminal block's clamp).
-   **Breakout** does the same with plain ends, stripped to the **Bare copper** length.
-
-**Route sketches.** An inserted cable's route is three pieces: a fixed straight lead out of each
-end (its Straight lead setting; automatically long enough to hold that end's strips, at least
-twice the cable's size) and between them one smooth 3D spline. Drag the spline's control points to reshape the route: it stays smooth and
-in line with the leads (its two points nearest each lead are fixed too). Its control points are
-on the planned route: round each bend at most 0.4 x the minimum bend radius apart (so the curve
-keeps the planned bends and SolidCraft's sweep accepts it), and along straight runs further
-apart away from the bends (points in line add no bend, and a lighter curve sweeps faster). Move points gently, a few together
-for a big change: one point dragged far from its neighbors bends the curve tighter than the
-cable, and the sweep then fails ("control net doubles back on itself"); undo and drag less.
-
-After editing a route, press **Refresh** in the Cables panel for the new lengths, and **Apply**
-(with nothing noted) to build the cable again along it if anything didn't follow (breakout and
-termination runs, strips longer than their lead). Route Cable refuses a cable's own route: the
-cable already follows it.
-
-**Planes.** None, as a rule: a cable's profile and strip cuts sit on its fixed end leads, so they
-can't move. Only where something can move under them (a Route Cable path of your own, or a strip
-longer than its lead after you've dragged the route) is a plane made, one that follows the route,
-and it's hidden. The profile sketches are hidden too, and so is each route sketch when it's drawn (with many wires,
-routes over every one fill the view): show a cable's route sketch in the browser to drag it. SolidCraft 0.49 can't
-color or dash 3D sketch curves, so the tangent marks are what show which joint is which.
+## How a cable is kept
 
 **Grouping.** Each cable is built in a component of its own named after it ("Cable 1"): its
 route sketch, every layer, its strips, breakouts and terminations. Its features are in one
 timeline folder ("Cable 1"), its strips, breakouts and terminations in another ("Cable 1 ends").
 Untick **Own component** to build in the active component instead.
 
-**Routing.** Routes are straight runs joined by circular bends: straight out of each end (square
-to a face, along a hole's axis), then the shortest way across, leg by leg through the places it
-lies on, with every bend at least **Minimum bend** x the jacket's size (2x by default). Routes
-are tested against the solid parts in the design and go round them (a terminal's own part
-excepted); mesh and open imported bodies can't be tested and are skipped.
+**Route sketches.** A route has a fixed straight lead out of each end (long enough to hold that
+end's strips, at least twice the cable's size) and one smooth 3D spline between them. Its control
+points are on the planned route. One point dragged far from its neighbors bends the curve tighter
+than the cable, and the sweep then fails ("control net doubles back on itself").
 
-**Time.** Insert Wire, Cable, Terminate, Breakout and Route Cable run as jobs: up to 10 minutes
-each (a plain command gets 30 s), with progress in SolidCraft's operations list. Jobs have no
-live preview: a preview would build the whole cable again on every change in the dialog.
+**Planes.** None, as a rule: a cable's profile and strip cuts sit on its fixed end leads. Only
+where something can move under them (a Route Cable path, or a strip longer than its lead after a
+drag) is a plane made. It follows the route, and it's hidden, as the profile and route sketches are.
 
-| Entry | What it does |
-|---|---|
-| **Insert Wire** | A cable between 0-2 picked ends, every property set up front. |
-| **Cable** | One cable's dialog: properties, sizes, strips, colors, route. |
-| **Cables Panel** | The docked list of cables; click one to edit it in place. |
+**Edits.** Only what changed is redone: colors alone are recolored, strips alone are stripped
+again, and anything else builds the cable again in place, with its ends redone.
 
-On the ribbon, Insert Wire, Cable, Terminate and Breakout have buttons of their own; the
-**CableCauldron** menu (the cauldron) holds Cables Panel, Apply and Discard Cable Edits, Route
-Cable and Sample Cables. Pin any of them as its own button from SolidCraft's ribbon settings.
-| **Terminate** | At one end, each conductor through or against its contact face, soldered. |
-| **Breakout** | At one end, each conductor on its own route to its terminal, stripped there. |
-| **Route Cable** | A cable along existing sketch curves or a body's edges, picked in any order (below). |
-| **Sample Cables** | Every type side by side, end A stripped (Plugins menu; the cauldron icon). |
+**Time.** Insert Wire, Route Cable, Bunch, Dress, Sample Cables and the Cable dialog run as jobs,
+with progress in SolidCraft's operations list. They have no live preview: a preview would build
+the whole cable again on every change in the dialog.
 
 ## Insert, Bunch, Dress
 
@@ -254,15 +156,10 @@ Then **Preferences › Plugins › Install plugin…** and pick `cablecauldron.z
   hand edits gave them) and builds it again in its component with the same tag, then redoes its
   ends. Its hook fills the fields in from the cable; the **Editing** field says which cable they
   came from, and the dialog refuses to apply settings that weren't loaded from the cable picked.
-- **The Cables panel** is a `ui@0.1` docked panel. SolidCraft won't open a dialog from a panel
-  click, and gives a panel entry only the field that changed, so the panel keeps its cable and
-  the changes noted for it in your own settings (`user-storage@0.1`, keyed by the design's id
-  from `design@0.1`), not in the design: clicking a row (`panel`) sets the cable, each form
-  change (`panel`) notes a value and shows only that field back, **Apply** (`apply`) builds them
-  in with the Cable dialog's code, **Discard** (`discard`) drops them. Only Apply is an edit (and
-  an undo step). Number fields are text fields: a dragged number field sends a change every
-  frame, more runs than SolidCraft queues, which showed as "Reading or updating a plugin
-  package…" messages.
+- **The Cables panel** is a `ui@0.1` docked panel that lists the cables. Its **Edit...** button
+  opens the Cable dialog on the cable picked, because SolidCraft's dropdowns work in dialogs and
+  not in panels. The panel's cable is kept in your own settings (`user-storage@0.1`, keyed by the
+  design's id from `design@0.1`), not in the design.
 - **The last cable's settings** are kept in your own settings too (`last-cable`), and the Insert
   Wire and Route Cable dialogs' hook fills every field you haven't changed from them.
 - **Speed.** An insert lists only the bodies near its route (`inspect.measure` with `within`)
@@ -270,9 +167,8 @@ Then **Preferences › Plugins › Install plugin…** and pick `cablecauldron.z
   in the design); a route's length comes from its lines, arcs and curve (no measuring of the
   swept bodies); stranded conductors are one round body each unless **Draw each strand** is on
   (seven bodies each, seven times the sweeping); and the route's curve has few points on its
-  straight runs. Apply with nothing noted does nothing unless the route was changed by hand,
-  and a color or strip change redoes only that.
-- **Lines in a route.** On Apply, a route whose pieces meet at a sharp corner (over 20°) is read
+  straight runs. A color or strip change redoes only that.
+- **Lines in a route.** When the cable is next edited, a route whose pieces meet at a sharp corner (over 20°) is read
   as points (lines' ends, arcs sampled, splines' control points), rounded with the planner's
   fillets at the bend radius, and drawn again as lead + curve + lead.
 - **Data.** Each cable's settings, path and bodies are kept in the design (`storage@0.1`), which is
@@ -300,27 +196,21 @@ Then **Preferences › Plugins › Install plugin…** and pick `cablecauldron.z
 - **Changing strips** deletes the previous strip's features. Anything you modeled that references a
   stripped body may need re-picking afterwards.
 - **Panel data** is view state: SolidCraft clears it when a design closes, and entries run from
-  the ribbon can't update it. Press **Refresh** (or Cables Panel). Noted changes are kept for the
-  design until you Apply or Discard them, also across closing it (if SolidCraft keeps its id).
+  the ribbon can't update it. Press **Refresh** (or Cables Panel).
 - **Picking before Insert Wire**: SolidCraft carries what's selected into the dialog's first
   pick field (Ends) only, at most two, and only faces, edges, sketch curves and sketch points
   picked from outside their sketch. A body's corner (a vertex) can't be picked by a plugin at
   all, nor a sketch point selected while you're editing its sketch: pick the face or the hole's
   edge instead, or pick in the field once the dialog is open.
-- **The panel** can't hide a setting that doesn't apply (SolidCraft's panel forms have no way
-  to), so it says "not used" and ignores changes to it; the Cable dialog hides them.
 - **Spade lugs and ferrules** are plain solids sized from tables, not any maker's part: a flat
   tongue with a fork, a round barrel; a tube with a collar.
 - **Install asks for two more permissions** (0.6): your own settings (`user-storage@0.1`) and the
   open design's id (`design@0.1`).
 - **Changing the conductor count** of a terminated or broken-out cable: contacts of conductors
-  it no longer has are dropped, and new conductors carry on along the route until you Terminate
-  or Break out that end again (the reply's notes say which).
+  it no longer has are dropped, and new conductors carry on along the route until that end is given
+  contacts again (the reply's notes say which).
 - **Cable dialog without the panel:** if its fields don't load when you pick a cable (Editing
   stays empty), it won't apply settings; reopen it from the Cables panel.
-
-Built for **SolidCraft 0.50** (the v0.50.0 release). It uses 0.50's dialog sections and ribbon
-menus, so SolidCraft 0.49 refuses to install it: use CableCauldron 0.4.x there.
 
 **Commands.** A plugin may only run the commands `plugin.json` lists. The tests' stand-in for
 SolidCraft refuses any other, as SolidCraft does, so a command added to the code but not to
@@ -328,8 +218,6 @@ SolidCraft refuses any other, as SolidCraft does, so a command added to the code
 
 ## Ideas for later
 
-- **Live preview in the Cables panel:** show noted changes on the cable as you make them (before
-  Apply), instead of only listing them.
 - Moving a cable's ends by hand.
 
 ## Development

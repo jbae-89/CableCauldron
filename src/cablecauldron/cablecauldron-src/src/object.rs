@@ -1463,7 +1463,7 @@ fn last_cable_patches(h: &mut dyn Host, values: &Value, out: &mut Map<String, Va
             continue;
         }
         let follows = match k.as_str() {
-            "colors" | "jacket" | "twist" => Some("cable_type"),
+            "colors" | "jacket" | "jacket_color" | "jacket_color_hex" | "twist" => Some("cable_type"),
             "lay_length" => Some("awg"),
             _ => None,
         };

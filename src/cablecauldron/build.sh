@@ -17,6 +17,8 @@ python3 tools/gen_icons.py
   # (The tests need the stand-in host, src/fake.rs, kept out of the repository: a checkout
   # without it builds without them.)
   if [[ -f src/fake.rs ]]; then cargo test --release --quiet; fi
+  # (No paths of the computer it's built on in the plugin.)
+  RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$PWD=/src" \
   cargo build --release --target wasm32-unknown-unknown ${CARGO_FEATURES:+--features $CARGO_FEATURES}
 )
 wasm-tools component new cablecauldron-src/target/wasm32-unknown-unknown/release/cablecauldron.wasm -o cablecauldron/cablecauldron.wasm

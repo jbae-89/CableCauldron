@@ -746,6 +746,11 @@ pub fn insert(h: &mut dyn Host, p: &Value) -> Result<Value> {
             Some("spade") => leads[k] + sec.outside(),
             _ => leads[k],
         });
+        // Split in a duct: straight out through the duct's wall first.
+        let leads = [0, 1].map(|k| {
+            let wall = ends.get(k).and_then(|v| v.get("wall")).and_then(Value::as_f64);
+            leads[k].max(wall.unwrap_or(0.0))
+        });
         let mut prefs = crate::grid::prefs();
         prefs.thin_reach = thin_reach;
         let picks = p
@@ -1224,9 +1229,9 @@ fn placed_end(
     // (through a slot it fits, else where the teeth are broken off for it).
     if contacts.len() > 1
         && let Some(other) = other
-        && let Some((s, way)) = duct_split(h, c, other, section.outside() / 2.0, &spec.name)?
+        && let Some((s, way, wall)) = duct_split(h, c, other, section.outside() / 2.0, &spec.name)?
     {
-        return Ok(json!({"type": "placed", "point": s, "out": way, "split": true}));
+        return Ok(json!({"type": "placed", "point": s, "out": way, "split": true, "wall": wall}));
     }
     let at = crate::geom::add(c, crate::geom::scale(out, back));
     // Its straight lead (the jacket's strip sits on it) runs back from there: straight back from
@@ -1264,8 +1269,9 @@ fn placed_end(
 /// of the bottom of the wall's slots; and the way its jacket leaves there (out through the wall).
 /// The jacket goes through a slot when one is wide enough (the point moved along to it), else
 /// the teeth there are broken off for it (cut from the duct, the jacket's width, down to the
-/// slots' bottom), as a panel builder does. None: no duct on its way.
-fn duct_split(h: &mut dyn Host, c: V3, other: V3, r: f64, name: &str) -> Result<Option<(V3, V3)>> {
+/// slots' bottom), as a panel builder does. Third: how far that is from there to just outside the
+/// wall (0: no room to run straight that far). None: no duct on its way.
+fn duct_split(h: &mut dyn Host, c: V3, other: V3, r: f64, name: &str) -> Result<Option<(V3, V3, f64)>> {
     let probe = cable::part_probe(h, "", &[c, other])?;
     let chs = crate::pathways::channels(&mut cable::ProbeSpace {
         probe: &probe,
@@ -1389,7 +1395,11 @@ fn duct_split(h: &mut dyn Host, c: V3, other: V3, r: f64, name: &str) -> Result<
         "breakout: its cores part in {duct} at {:?}",
         s.map(|x| (x * 10.0).round() / 10.0)
     ));
-    Ok(Some((s, way)))
+    // (Straight through the wall, square, before it turns off to the other end: slanted, it would
+    // graze the slot's edge. Not when the other end is too near the duct for that.)
+    let out = dist(s, ch.at(along, sign * (ch.hi[ch.m] - ch.lo[ch.m]) / 2.0, z)) + r;
+    let room = (other[ch.m] - s[ch.m]).abs() - 6.0 * r;
+    Ok(Some((s, way, if out <= room { out } else { 0.0 })))
 }
 
 /// Where a cable ending in a spade lug on the face `pick` ends: the front of the lug's barrel,

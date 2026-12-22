@@ -8,6 +8,10 @@
 /releases
 .sc-mcp*
 *.replies.jsonl
+# Lock files (SolidCraft's hold the computer and user name), but not the build's own
+*.lock
+!Cargo.lock
+!flake.lock
 
 # Development-only testing files: kept locally, never committed
 /TESTER*.sc

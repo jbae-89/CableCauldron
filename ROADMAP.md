@@ -1,23 +1,22 @@
 # Roadmap
 
-## Available in 0.34.0
+## Available in 0.35.0
 
-The [0.34.0 package](https://github.com/jbae-89/CableCauldron/releases) wires a panel the way a
-panel builder does: along the wire ducts, each wire in its own lane in order, with breakout from
-Insert Wire and no routes through the air. See the [release notes](README.md#release-notes) and
-the full [CHANGELOG](src/cablecauldron/CHANGELOG.md).
+The [0.35.0 package](https://github.com/jbae-89/CableCauldron/releases) routes wires with or
+without wire ducts: along the ducts where there are any, else along the chassis floor. See the
+[release notes](README.md#release-notes) and the full [CHANGELOG](src/cablecauldron/CHANGELOG.md).
 
-0.34.0 was built against SolidCraft 0.53 and tested on SolidCraft 0.68. It passed
-`solidcraft-cli plugin check`, its host cases (`plugin test --require-cases`) and the unit tests
-against the stand-in host, and wired the TESTER panel (33 wires) with no wires overlapping.
+0.35.0 was built against SolidCraft 0.53 and tested on SolidCraft 0.69. It passed
+`solidcraft-cli plugin check`, its host cases and the unit tests against the stand-in host. It
+wired TESTERa, b and c (33, 16 and 25 wires) with no wire overlapping another or a part.
 
-See the [user guide](src/cablecauldron/README.md) for the commands and
+See the [feature guide](docs/FEATURES.md) for the commands and
 [Status](README.md#status) for current limits.
 
 ## Next planned work
 
 > [!NOTE]
-> Work since 0.34.0 is in the CHANGELOG under **Unreleased** until the owner cuts the next release.
+> Work since 0.35.0 is in the CHANGELOG under **Unreleased** until the owner cuts the next release.
 > Keep the package, the README's release notes and this roadmap in sync for each release.
 > The version is bumped only when the owner says so.
 
@@ -69,7 +68,7 @@ SolidCraft and its overlap check (`tools/sc/check-wiring.sh`) is clean.
   outside the measured area).
 - [x] Terminals off square (45° arms), short leads between boards, and short wires that cross:
   straight across, with one low hop (TESTERb, a pedal, and TESTERc, a quadcopter).
-- [ ] A thick jacket can graze the edge of a duct's slot (the panel's W12, 0.3 mm³).
+- [x] A field cable goes square through a duct's slot, so its jacket no longer grazes the edge.
 - [ ] Bunching two wires with a clear run each can take them a longer way round (the pedal's
   output pair: 105 to 124 mm).
 - [x] Dressing a dressed bunch again replaces the old dress.
@@ -166,6 +165,10 @@ rather than over them, and jackets are stripped inside the duct.
 - [ ] Mesh and open imported bodies can't be tested for collisions, so routes ignore them.
 
 ## Completed
+
+**0.35.0.** Routing along the chassis floor where there are no ducts. Ducts of any slot spacing.
+Straight and hopping short wires. Breakout conductors kept apart. Bunch and Dress reworked, with
+ties and wrap sized to the wires. A one-page feature guide.
 
 **0.34.0.** Wire ducts, pathways and ordered lanes. No fallback planner. Breakout from Insert
 Wire, with the jacket stripped inside the duct and the cores in ordered lanes. Ferrules seated
